@@ -359,7 +359,14 @@ export default {
               const raw = nodes[idx];
               const center = api.coord([idx, 50]);
               const slotW = api.size([1, 0])[0];
-              const cardW = Math.max(78, Math.min(110, slotW - 14));
+              // 节点间隙随槽位宽自适应：节点少时最大 MAX_GAP，节点多时最小 MIN_GAP；
+              // 卡片宽 = 槽位宽 - 间隙，整条链横向仍正好铺满父容器
+              const MIN_GAP = 16;
+              const MAX_GAP = 50;
+              const BASE_CARD_W = 110;
+              const MIN_CARD_W = 78;
+              const gap = Math.max(MIN_GAP, Math.min(MAX_GAP, slotW - BASE_CARD_W));
+              const cardW = Math.max(MIN_CARD_W, slotW - gap);
               const cardH = 142;
               const x = center[0] - cardW / 2;
               const y = 10;
@@ -367,9 +374,8 @@ export default {
 
               if (idx < totalCount - 1) {
                 const nextCenter = api.coord([idx + 1, 50]);
-                const nextW = Math.max(78, Math.min(110, slotW - 14));
                 const x1 = x + cardW + 1;
-                const x2 = nextCenter[0] - nextW / 2 - 2;
+                const x2 = nextCenter[0] - cardW / 2 - 2;
                 const midY = y + cardH / 2;
                 if (x2 > x1 + 2) {
                   children.push(
