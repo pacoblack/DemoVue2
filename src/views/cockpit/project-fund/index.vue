@@ -615,7 +615,7 @@ export default {
                                     style: {
                                         text: n.title,
                                         x: titleX,
-                                        y: y + (isThree ? 22 : 25),
+                                        y: y + (isThree ? 15 : 17),
                                         textAlign: 'center',
                                         fill: sty.title,
                                         font: 'bold 11.5px "Microsoft YaHei", sans-serif'
@@ -630,7 +630,7 @@ export default {
                                     style: {
                                         text: txt,
                                         x: center[0],
-                                        y: y + (isThree ? 41 : 46) + rIdx * gap,
+                                        y: y + (isThree ? 34 : 39) + rIdx * gap,
                                         textAlign: 'center',
                                         fill: isLast ? sty.amt : sty.sub,
                                         font: isLast ? 'bold 10.5px "Microsoft YaHei", sans-serif' : '10px "Microsoft YaHei", sans-serif'
@@ -642,7 +642,7 @@ export default {
                                 const bw = 34;
                                 const bh = 15;
                                 const bx = x + boxW - bw - 6;
-                                const by = y + 6;
+                                const by = y + 4;
                                 children.push(
                                     {
                                         type: 'rect',
@@ -667,7 +667,7 @@ export default {
                             // 外挂红色预警数字角标
                             if (n.warnCount) {
                                 const cxBadge = x + boxW + 5;
-                                const cyBadge = y + 5;
+                                const cyBadge = y + 4;
                                 children.push(
                                     {
                                         type: 'circle',

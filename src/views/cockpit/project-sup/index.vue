@@ -49,6 +49,17 @@ import { fetchProjectSupervisionData } from '@/api/cockpit';
 import EmptyState from '@/components/cockpit/EmptyState.vue';
 import ApprovalFlowSteps from '@/components/cockpit/ApprovalFlowSteps.vue';
 
+// 节点宽度自适应：间隙有上下限，槽位越宽节点越宽，保证整条链铺满 x 轴且间隙不超过 MAX_NODE_GAP
+const MIN_NODE_W = 82; // 节点最小宽度
+const BASE_NODE_W = 106; // 常规宽度下的节点宽度
+const MIN_NODE_GAP = 10; // 节点最小间隙
+const MAX_NODE_GAP = 50; // 节点最大间隙
+
+function calcNodeWidth(slotW) {
+    const gap = Math.max(MIN_NODE_GAP, Math.min(MAX_NODE_GAP, slotW - BASE_NODE_W));
+    return Math.max(MIN_NODE_W, slotW - gap);
+}
+
 const NODE_STYLE_MAP = {
     normal: {
         fill: '#e8f3ec',
@@ -108,6 +119,7 @@ export default {
             lanes: [],
             drillModals: {},
             chart: null,
+            resizeObserver: null,
             // 下钻弹窗状态
             dialogVisible: false,
             activeModal: {
@@ -141,9 +153,19 @@ export default {
     mounted() {
         this.loadData();
         window.addEventListener('resize', this.handleResize);
+        // 容器宽度变化（外层 max-width 调整、侧边栏收起等）时同步重绘，
+        // 否则画布宽度滞后，图表会挤在左侧、右侧留白
+        if (typeof ResizeObserver !== 'undefined' && this.$refs.chainChartEl) {
+            this.resizeObserver = new ResizeObserver(this.handleResize);
+            this.resizeObserver.observe(this.$refs.chainChartEl);
+        }
     },
     beforeDestroy() {
         window.removeEventListener('resize', this.handleResize);
+        if (this.resizeObserver) {
+            this.resizeObserver.disconnect();
+            this.resizeObserver = null;
+        }
         if (this.chart) {
             this.chart.dispose();
             this.chart = null;
@@ -342,8 +364,7 @@ export default {
                             const d = this.mainChain[idx];
                             if (!d) return null;
                             const center = api.coord([d.col, 105]);
-                            const slotW = api.size([1, 0])[0];
-                            const nw = Math.max(82, Math.min(106, slotW - 10));
+                            const nw = calcNodeWidth(api.size([1, 0])[0]);
                             const nh = 78;
                             const x = center[0] - nw / 2;
                             const y = 66;
@@ -536,8 +557,7 @@ export default {
                             const bandY = topLeft[1];
                             const bandW = bottomRight[0] - topLeft[0];
                             const bandH = bottomRight[1] - topLeft[1];
-                            const slotW = api.size([1, 0])[0];
-                            const nw = Math.max(82, Math.min(106, slotW - 10));
+                            const nw = calcNodeWidth(api.size([1, 0])[0]);
 
                             const children = [
                                 {
@@ -644,8 +664,7 @@ export default {
                             const raw = itemObj.raw;
                             const nd = raw.node;
                             const center = api.coord([nd.col, raw.laneIdx + 0.5]);
-                            const slotW = api.size([1, 0])[0];
-                            const nw = Math.max(82, Math.min(106, slotW - 10));
+                            const nw = calcNodeWidth(api.size([1, 0])[0]);
                             const nh = 70;
                             const x = center[0] - nw / 2;
                             const y = center[1] - nh / 2;
