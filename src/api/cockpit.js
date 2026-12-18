@@ -623,3 +623,458 @@ export async function fetchProjectSupervisionData(params = {}) {
         drillModals
     };
 }
+/**
+ * 4. 全局态势 - 评价链数据
+ * @param {Object} params { scope: String, mockMode: 'normal'|'empty'|'large' }
+ */
+export async function fetchGlobalEvalData(params = {}) {
+  await delay(260);
+  const { scope = 'c0', mockMode = 'normal' } = params;
+
+  if (mockMode === 'empty') {
+    return {
+      overview: { avgScore: 0, deltaText: '—', below90Count: 0, totalProj: 0, axes: [] },
+      scoreBuckets: [],
+      deductRules: [],
+      bonusRules: [],
+      redList: [],
+      blackList: [],
+      unitCards: []
+    };
+  }
+
+  const factor = scope === 'c0' ? 1 : scope.startsWith('c') ? 0.6 : 0.35;
+  const totalProj = Math.max(1, Math.round(249 * factor));
+
+  const overview = {
+    avgScore: 90.78,
+    deltaText: '▼0.4 较上月',
+    isDown: true,
+    below90Count: Math.round(90 * factor),
+    totalProj,
+    axes: [
+      { name: '建设单位', value: 92.87 },
+      { name: '施工单位', value: 85.63 },
+      { name: '营运单位', value: 90.35 },
+      { name: '第三方服务', value: 94.25 }
+    ]
+  };
+
+  const scoreBuckets = [
+    { range: '60-70', count: Math.max(0, Math.round(2 * factor)), avg: 65.0, color: '#c9dbd1' },
+    { range: '70-80', count: Math.max(1, Math.round(10 * factor)), avg: 74.0, color: '#a8c3b4' },
+    { range: '80-85', count: Math.max(1, Math.round(26 * factor)), avg: 82.0, color: '#7ba88f' },
+    { range: '85-90', count: Math.max(1, Math.round(52 * factor)), avg: 87.5, color: '#4a7c5d' },
+    { range: '90-95', count: Math.max(1, Math.round(94 * factor)), avg: 92.5, color: '#2d5a43' },
+    { range: '95-100', count: Math.max(1, Math.round(65 * factor)), avg: 97.8, color: '#1f4634' }
+  ];
+
+  const baseDeduct = [
+    { name: '预警核查超时', dim: '预警处置', total: 4860, projCount: 196, unitText: '总包单位等 86 家' },
+    { name: '实际进度超出合同工期', dim: '进度管理', total: 3920, projCount: 163, unitText: '总包单位等 63 家' },
+    { name: '资金申请审核超时', dim: '资金管控', total: 2760, projCount: 142, unitText: '建设单位等 24 家' },
+    { name: '关键岗位人员未足额到岗', dim: '基本配置', total: 1840, projCount: 118, unitText: '总包单位等 47 家' },
+    { name: '隐蔽工程验收记录缺失', dim: '质量管理', total: 1260, projCount: 96, unitText: '总包单位等 39 家' }
+  ];
+
+  const expandedDeduct = mockMode === 'large'
+    ? [...baseDeduct, ...Array.from({ length: 8 }, (_, k) => ({
+        name: `扩展核查扣分项_${k + 1}`,
+        dim: '合规管理',
+        total: 980 - k * 80,
+        projCount: 72 - k * 5,
+        unitText: `相关参建单位 ${30 - k} 家`
+      }))]
+    : baseDeduct;
+
+  const deductRules = expandedDeduct.map((d) => ({
+    ...d,
+    total: Math.round(d.total * factor),
+    projCount: Math.max(1, Math.round(d.projCount * factor)),
+    avg: d.projCount > 0 ? Number((d.total / d.projCount).toFixed(1)) : 0
+  }));
+
+  const baseBonus = [
+    { name: '月度零预警', dim: '进度管理', pts: 2, projCount: 132, unitText: '总包单位等 132 家' },
+    { name: '预警24h处置率100%', dim: '预警处置', pts: 3, projCount: 86, unitText: '总包单位等 86 家' },
+    { name: '年度数据报送零差错', dim: '数据报送', pts: 2, projCount: 58, unitText: '各参建单位共 58 家' },
+    { name: '拨付进度领先合同进度', dim: '资金管控', pts: 2, projCount: 47, unitText: '建设单位等 47 家' },
+    { name: '上级通报表扬/示范项目', dim: '综合评价', pts: 5, projCount: 9, unitText: '施工单位等 9 家' }
+  ];
+
+  const bonusRules = baseBonus.map((b) => {
+    const count = Math.max(1, Math.round(b.projCount * factor));
+    const total = b.pts * count;
+    return {
+      ...b,
+      projCount: count,
+      total,
+      avg: Number((total / count).toFixed(1))
+    };
+  });
+
+  const redList = [
+    { name: '某部战备仓库工程', score: 97.8, reason: '零扣分记录' },
+    { name: '某部综合训练场工程', score: 97.2, reason: '预警 24h 处置率 100%' },
+    { name: '某部营区供水改造', score: 96.9, reason: '计量支付零争议' }
+  ];
+
+  const blackList = [
+    { name: '某部运输营房工程', score: 72.6, reason: '进度超期 17 pt' },
+    { name: '某部油料储运工程', score: 78.4, reason: '预付款欠付 292 万' },
+    { name: '某部通信枢纽楼工程', score: 81.2, reason: '超期预警 9 条未处置' }
+  ];
+
+  const unitCards = [
+    {
+      name: '建设单位',
+      score: 92.87,
+      warnCount: Math.round(1860 * factor),
+      axes: [
+        { name: '业务管理', value: 93.2 },
+        { name: '资金管控', value: 91.8 },
+        { name: '其他单位评价', value: 93.6 }
+      ],
+      rules: [
+        { dim: '业务管理', rule: '项目实际进度超出合同约定工期', singleScore: -5, count: Math.max(1, Math.round(96 * factor)) },
+        { dim: '资金管控', rule: '预付款拨付滞后超 2 个月', singleScore: -5, count: Math.max(1, Math.round(12 * factor)) },
+        { dim: '其他单位评价', rule: '对施工单位配合评价低于 80 分', singleScore: -3, count: Math.max(1, Math.round(41 * factor)) }
+      ]
+    },
+    {
+      name: '施工单位',
+      score: 85.63,
+      warnCount: Math.round(8940 * factor),
+      axes: [
+        { name: '基本配置', value: 87.1 },
+        { name: '质量管理', value: 86.4 },
+        { name: '安全文明', value: 84.2 },
+        { name: '进度管理', value: 82.6 },
+        { name: '服务配合', value: 86.9 },
+        { name: '资金管理', value: 85.7 },
+        { name: '其他单位评价', value: 86.5 }
+      ],
+      rules: [
+        { dim: '服务配合', rule: '预警核查超时', singleScore: -2, count: Math.max(1, Math.round(1043 * factor)) },
+        { dim: '进度管理', rule: '实际进度超出合同工期', singleScore: -5, count: Math.max(1, Math.round(71 * factor)) },
+        { dim: '资金管理', rule: '非监管渠道支付未按期反馈', singleScore: -5, count: Math.max(1, Math.round(7 * factor)) },
+        { dim: '基本配置', rule: '关键岗位人员未足额到岗', singleScore: -3, count: Math.max(1, Math.round(368 * factor)) },
+        { dim: '质量管理', rule: '隐蔽工程验收记录缺失', singleScore: -3, count: Math.max(1, Math.round(420 * factor)) },
+        { dim: '安全文明施工', rule: '现场安全防护不达标', singleScore: -3, count: Math.max(1, Math.round(214 * factor)) }
+      ]
+    },
+    {
+      name: '营运单位',
+      score: 90.35,
+      warnCount: Math.round(1120 * factor),
+      axes: [
+        { name: '系统管理', value: 91.4 },
+        { name: '资金管控', value: 89.6 },
+        { name: '服务配合', value: 90.1 },
+        { name: '其他单位评价', value: 90.3 }
+      ],
+      rules: [
+        { dim: '服务配合', rule: '资金申请审核超时', singleScore: -5, count: Math.max(1, Math.round(372 * factor)) },
+        { dim: '系统管理', rule: '标段开户审核超 2 个工作日', singleScore: -3, count: Math.max(1, Math.round(96 * factor)) },
+        { dim: '资金管控', rule: '支付通过后未及时完成支付', singleScore: -3, count: Math.max(1, Math.round(108 * factor)) }
+      ]
+    },
+    {
+      name: '监理单位',
+      score: 93.10,
+      warnCount: 0,
+      axes: [
+        { name: '基本能力', value: 93.8 },
+        { name: '质量控制', value: 92.6 },
+        { name: '安全管理', value: 93.4 },
+        { name: '进度与造价', value: 92.1 },
+        { name: '服务配合', value: 94.1 },
+        { name: '其他单位评价', value: 92.6 }
+      ],
+      rules: [
+        { dim: '进度与造价控制', rule: '资金申请审核超时', singleScore: -3, count: Math.max(1, Math.round(214 * factor)) },
+        { dim: '质量控制', rule: '关键工序未实施旁站监理', singleScore: -5, count: Math.max(1, Math.round(38 * factor)) },
+        { dim: '基本能力保障', rule: '人员配置未达合同约定', singleScore: -4, count: Math.max(1, Math.round(52 * factor)) },
+        { dim: '安全生产管理', rule: '隐患整改未按期复查', singleScore: -3, count: Math.max(1, Math.round(27 * factor)) }
+      ]
+    },
+    {
+      name: '造价单位',
+      score: 94.25,
+      warnCount: 0,
+      axes: [
+        { name: '基本能力', value: 94.6 },
+        { name: '投资控制', value: 94.3 },
+        { name: '服务配合', value: 94.5 },
+        { name: '合规诚信', value: 93.6 },
+        { name: '其他单位评价', value: 94.25 }
+      ],
+      rules: [
+        { dim: '投资控制', rule: '造价成果文件提交超时', singleScore: -3, count: Math.max(1, Math.round(58 * factor)) },
+        { dim: '服务配合', rule: '现场签证核对不及时', singleScore: -3, count: Math.max(1, Math.round(42 * factor)) },
+        { dim: '合规诚信', rule: '变更计量误差超允许范围', singleScore: -5, count: Math.max(1, Math.round(17 * factor)) },
+        { dim: '基本能力', rule: '造价人员配置未达合同约定', singleScore: -4, count: Math.max(1, Math.round(23 * factor)) }
+      ]
+    },
+    {
+      name: '设计单位',
+      score: 94.60,
+      warnCount: 0,
+      axes: [
+        { name: '基本能力', value: 94.9 },
+        { name: '设计质量', value: 93.8 },
+        { name: '服务配合', value: 95.2 },
+        { name: '合规诚信', value: 94.6 },
+        { name: '进度时效', value: 94.5 },
+        { name: '其他单位评价', value: 94.6 }
+      ],
+      rules: [
+        { dim: '设计质量', rule: '施工图错漏碰缺导致变更', singleScore: -5, count: Math.max(1, Math.round(76 * factor)) },
+        { dim: '进度与时效', rule: '施工图交付晚于合同节点', singleScore: -4, count: Math.max(1, Math.round(31 * factor)) },
+        { dim: '合规诚信', rule: '变更未按规定履行审批', singleScore: -4, count: Math.max(1, Math.round(22 * factor)) }
+      ]
+    },
+    {
+      name: '检测单位',
+      score: 95.05,
+      warnCount: 0,
+      axes: [
+        { name: '基本能力', value: 95.3 },
+        { name: '检测过程', value: 94.8 },
+        { name: '服务配合', value: 95.6 },
+        { name: '合规诚信', value: 94.6 },
+        { name: '检测报告', value: 94.9 },
+        { name: '其他单位评价', value: 95.1 }
+      ],
+      rules: [
+        { dim: '基本能力保障', rule: '检测资质到期未及时换证', singleScore: -5, count: Math.max(1, Math.round(4 * factor)) },
+        { dim: '检测过程情况', rule: '未按规范实施见证取样', singleScore: -4, count: Math.max(1, Math.round(61 * factor)) },
+        { dim: '检测报告情况', rule: '检测报告出具超期', singleScore: -2, count: Math.max(1, Math.round(143 * factor)) }
+      ]
+    }
+  ];
+
+  return {
+    overview,
+    scoreBuckets,
+    deductRules,
+    bonusRules,
+    redList,
+    blackList,
+    unitCards
+  };
+}
+/**
+ * 5. 项目态势 - 评价链数据
+ * @param {Object} params { projectId: String, mockMode: 'normal'|'empty'|'large' }
+ */
+export async function fetchProjectEvalData(params = {}) {
+  await delay(250);
+  const { projectId = '11060331', mockMode = 'normal' } = params;
+
+  if (mockMode === 'empty') {
+    return {
+      projectId,
+      projectName: `${projectId}工程`,
+      unitCards: [],
+      deductChartList: [],
+      bonusList: []
+    };
+  }
+
+  const unitCards = [
+    {
+      name: '建设单位评分卡',
+      score: 95.67,
+      warnCount: 0,
+      axes: [
+        { name: '业务管理', value: 95 },
+        { name: '资金管控', value: 95 },
+        { name: '其他单位评价', value: 97 }
+      ],
+      rules: [
+        { dim: '业务管理', rule: '项目实际进度超出合同约定工期', singleScore: -5, count: 1 },
+        { dim: '资金管控', rule: '拖欠施工单位工程款', singleScore: -5, count: 1 },
+        { dim: '其他单位评价', rule: '施工单位对其配合评价低于80分', singleScore: -3, count: 1 }
+      ]
+    },
+    {
+      name: '施工单位评分卡',
+      score: 94.17,
+      warnCount: 8,
+      axes: [
+        { name: '基本配置', value: 97 },
+        { name: '质量管理', value: 97 },
+        { name: '安全文明施工', value: 97 },
+        { name: '进度管理', value: 95 },
+        { name: '服务配合', value: 84 },
+        { name: '资金管理', value: 95 },
+        { name: '其他单位评价', value: 94.2 }
+      ],
+      rules: [
+        { dim: '服务配合', rule: '预警核查超时', singleScore: -2, count: 8 },
+        { dim: '进度管理', rule: '项目实际进度超出合同约定工期', singleScore: -5, count: 1 },
+        { dim: '资金管理', rule: '触发非监管渠道支付预警且15天未反馈', singleScore: -5, count: 1 },
+        { dim: '基本配置', rule: '关键岗位人员未按合同足额到岗', singleScore: -3, count: 1 },
+        { dim: '质量管理', rule: '隐蔽工程验收记录缺失', singleScore: -3, count: 1 },
+        { dim: '安全文明施工', rule: '现场安全防护设施不达标', singleScore: -3, count: 1 }
+      ]
+    },
+    {
+      name: '营运单位评分卡',
+      score: 96.33,
+      warnCount: 0,
+      axes: [
+        { name: '系统管理', value: 97 },
+        { name: '资金管控', value: 97 },
+        { name: '服务配合', value: 95 },
+        { name: '其他单位评价', value: 96.3 }
+      ],
+      rules: [
+        { dim: '服务配合', rule: '资金申请审核超时', singleScore: -5, count: 1 },
+        { dim: '系统管理', rule: '标段建立申请未及时处理', singleScore: -3, count: 1 },
+        { dim: '资金管控', rule: '资金支付申请通过后，未及时完成资金支付', singleScore: -3, count: 1 }
+      ]
+    },
+    {
+      name: '造价单位评分卡',
+      score: 96.02,
+      warnCount: 0,
+      axes: [
+        { name: '基本能力保障', value: 96 },
+        { name: '成果质量', value: 97 },
+        { name: '服务配合', value: 95 },
+        { name: '合规诚信', value: 96 },
+        { name: '其他单位评价', value: 96.1 }
+      ],
+      rules: [
+        { dim: '成果质量', rule: '工程量清单编制误差超标', singleScore: -4, count: 1 },
+        { dim: '进度与时效', rule: '进度款审核超时', singleScore: -3, count: 1 },
+        { dim: '服务配合', rule: '建设单位手工评分', singleScore: -3, count: 1 }
+      ]
+    },
+    {
+      name: '监理单位评分卡',
+      score: 95.2,
+      warnCount: 0,
+      axes: [
+        { name: '基本能力保障', value: 96 },
+        { name: '质量控制', value: 95 },
+        { name: '安全生产管理', value: 97 },
+        { name: '进度与造价控制', value: 92 },
+        { name: '服务配合', value: 96 },
+        { name: '其他单位评价', value: 95.2 }
+      ],
+      rules: [
+        { dim: '进度与造价控制', rule: '项目实际进度超出合同约定工期', singleScore: -5, count: 1 },
+        { dim: '质量控制', rule: '关键工序未实施旁站监理', singleScore: -5, count: 1 },
+        { dim: '服务配合', rule: '建设单位手工评分', singleScore: -4, count: 1 },
+        { dim: '基本能力保障', rule: '监理人员配置未达到合同约定', singleScore: -4, count: 1 },
+        { dim: '进度与造价控制', rule: '资金申请审核超时', singleScore: -3, count: 1 },
+        { dim: '安全生产管理', rule: '安全隐患整改未按期复查', singleScore: -3, count: 1 }
+      ]
+    },
+    {
+      name: '设计单位评分卡',
+      score: 95.2,
+      warnCount: 0,
+      axes: [
+        { name: '基本能力保障', value: 97 },
+        { name: '设计质量', value: 90 },
+        { name: '服务配合', value: 97 },
+        { name: '合规诚信', value: 96 },
+        { name: '进度与时效', value: 96 },
+        { name: '其他单位评价', value: 95.2 }
+      ],
+      rules: [
+        { dim: '设计质量', rule: '施工图设计文件错漏碰缺导致现场设计变更', singleScore: -5, count: 2 },
+        { dim: '进度与时效', rule: '施工图交付晚于合同约定节点', singleScore: -4, count: 1 },
+        { dim: '合规诚信', rule: '设计变更未按规定履行审批程序', singleScore: -4, count: 1 },
+        { dim: '基本能力保障', rule: '设计人员执业资格与备案不一致', singleScore: -3, count: 1 },
+        { dim: '服务配合', rule: '现场设计问题响应超过48小时', singleScore: -3, count: 1 }
+      ]
+    },
+    {
+      name: '检测单位评分卡',
+      score: 96.4,
+      warnCount: 0,
+      axes: [
+        { name: '基本能力保障', value: 95 },
+        { name: '检测过程情况', value: 96 },
+        { name: '服务配合', value: 98 },
+        { name: '合规诚信', value: 95 },
+        { name: '检测报告情况', value: 98 },
+        { name: '其他单位评价', value: 96.4 }
+      ],
+      rules: [
+        { dim: '基本能力保障', rule: '检测机构资质证书到期未及时换证', singleScore: -5, count: 1 },
+        { dim: '合规诚信', rule: '检测人员未持证上岗', singleScore: -5, count: 1 },
+        { dim: '检测过程情况', rule: '未按规范要求实施见证取样', singleScore: -4, count: 1 },
+        { dim: '服务配合', rule: '检测委托响应超过约定时限', singleScore: -2, count: 1 },
+        { dim: '检测报告情况', rule: '检测报告出具超期', singleScore: -2, count: 1 }
+      ]
+    },
+    {
+      name: '项目综合评分卡',
+      score: 95.44,
+      isCombo: true,
+      axes: [
+        { name: '建设单位', value: 95.67 },
+        { name: '施工单位', value: 94.17 },
+        { name: '营运单位', value: 96.33 },
+        { name: '第三方服务企业', value: 95.6 }
+      ]
+    }
+  ];
+
+  // 所有项目平均扣分参考映射
+  const allAvgDeductMap = {
+    '预警核查超时': 22.6,
+    '项目实际进度超出合同约定工期': 12.3,
+    '施工图设计文件错漏碰缺导致现场设计变更': 1.3,
+    '资金申请审核超时': 9.8,
+    '关键工序未实施旁站监理': 4.2
+  };
+
+  // 汇总所有单位的扣分规则（按本项目总扣分降序取前 5 条）
+  const agg = {};
+  unitCards.forEach((u) => {
+    if (u.isCombo || !u.rules) return;
+    u.rules.forEach((r) => {
+      const val = Math.abs(Number(r.singleScore)) * Number(r.count || 1);
+      if (!agg[r.rule]) {
+        agg[r.rule] = { name: r.rule, total: 0, count: 0 };
+      }
+      agg[r.rule].total += val;
+      agg[r.rule].count += Number(r.count || 1);
+    });
+  });
+
+  const deductChartList = Object.values(agg)
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 5)
+    .map((item) => ({
+      name: item.name,
+      allAvg: allAvgDeductMap[item.name] || 3.5,
+      projectTotal: item.total
+    }));
+
+  const bonusList = [
+    { full: '预警按期核查处置（连续 3 个月处置率 100%）', label: '预警按期核查处置', unit: '施工单位', dim: '服务配合', pts: 3, cnt: 2, allAvg: 2.4 },
+    { full: '计量支付零争议（本季度）', label: '计量支付零争议', unit: '施工单位', dim: '资金管理', pts: 2, cnt: 1, allAvg: 1.5 },
+    { full: '关键工序旁站与验收记录齐全（季度抽查）', label: '关键工序旁站与验收记录齐全', unit: '施工单位', dim: '质量管理', pts: 2, cnt: 1, allAvg: 1.2 },
+    { full: '资金拨付手续齐全且零退回（本季度）', label: '资金拨付手续齐全且零退回', unit: '营运单位', dim: '资金管控', pts: 2, cnt: 1, allAvg: 1.4 },
+    { full: '农民工工资按月足额发放（连续 3 个月零投诉）', label: '农民工工资按月足额发放', unit: '施工单位', dim: '服务配合', pts: 3, cnt: 1, allAvg: 1.8 }
+  ].map((b) => ({
+    ...b,
+    total: b.pts * b.cnt
+  }));
+
+  return {
+    projectId,
+    projectName: `${projectId}工程`,
+    unitCards,
+    deductChartList,
+    bonusList
+  };
+}

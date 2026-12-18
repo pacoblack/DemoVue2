@@ -281,6 +281,9 @@ export default {
 
       const option = {
         animationDuration: 350,
+        // 状态切换（hover/点击高亮）与重绘更新都不做补间，避免卡片边框出现“闪一下”的过渡
+        stateAnimation: { duration: 0 },
+        animationDurationUpdate: 0,
         tooltip: {
           trigger: 'item',
           confine: true,
