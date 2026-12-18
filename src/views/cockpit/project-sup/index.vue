@@ -203,18 +203,44 @@ export default {
                 return;
             }
 
+            const mainItems = this.mainChain.map((item, idx) => ({
+                value: [item.col, 105],
+                raw: { kind: 'main', item, idx }
+            }));
+
+            const lanes = this.lanes || [];
+            const laneBgItems = lanes.map((lane, idx) => ({
+                value: [1, idx + 0.5],
+                raw: { kind: 'laneBg', lane }
+            }));
+
+            const laneNodeItems = lanes.reduce((acc, lane, laneIdx) => {
+                (lane.nodes || []).forEach((node) => {
+                    acc.push({
+                        value: [node.col, laneIdx + 0.5],
+                        raw: { kind: 'laneNode', laneName: lane.name, laneIdx, node }
+                    });
+                });
+                return acc;
+            }, []);
+
             if (!this.chart) {
                 this.chart = echarts.init(this.$refs.chainChartEl);
-                this.chart.on('click', (params) => {
-                    const raw = params.data && params.data.raw;
-                    if (raw && raw.modalKey) {
-                        this.openDrillModal(raw.modalKey);
-                    }
-                });
             }
 
+            // 重新绑定点击事件，确保引用最新数据
+            this.chart.off('click');
+            this.chart.on('click', (params) => {
+                if (params.seriesIndex === 2) {
+                    const itemObj = laneNodeItems[params.dataIndex];
+                    const raw = itemObj && itemObj.raw;
+                    if (raw && raw.node && raw.node.modalKey) {
+                        this.openDrillModal(raw.node.modalKey);
+                    }
+                }
+            });
+
             const totalCols = Math.max(11, ...this.mainChain.map((d) => Number(d.col) || 1));
-            const lanes = this.lanes || [];
             const needLaneScroll = lanes.length > 7;
 
             const option = {
@@ -226,8 +252,14 @@ export default {
                     borderColor: '#1f4634',
                     textStyle: { color: '#fff', fontSize: 12 },
                     formatter: (params) => {
-                        const raw = params.data && params.data.raw;
+                        let raw = null;
+                        if (params.seriesIndex === 0 && mainItems[params.dataIndex]) {
+                            raw = mainItems[params.dataIndex].raw;
+                        } else if (params.seriesIndex === 2 && laneNodeItems[params.dataIndex]) {
+                            raw = laneNodeItems[params.dataIndex].raw;
+                        }
                         if (!raw) return '';
+
                         if (raw.kind === 'main') {
                             const d = raw.item;
                             return [
@@ -253,14 +285,12 @@ export default {
                     }
                 },
                 grid: [
-                    // Grid 0：顶部全流程主链区（固定高度 184px）
                     {
                         left: 132,
                         right: needLaneScroll ? 24 : 12,
                         top: 8,
                         height: 180
                     },
-                    // Grid 1：下方各单位泳道子链区（支持泳道过多时纵向滚动）
                     {
                         left: 132,
                         right: needLaneScroll ? 24 : 12,
@@ -310,6 +340,7 @@ export default {
                         renderItem: (params, api) => {
                             const idx = params.dataIndex;
                             const d = this.mainChain[idx];
+                            if (!d) return null;
                             const center = api.coord([d.col, 105]);
                             const slotW = api.size([1, 0])[0];
                             const nw = Math.max(82, Math.min(106, slotW - 10));
@@ -319,7 +350,6 @@ export default {
                             const sty = NODE_STYLE_MAP[d.status] || NODE_STYLE_MAP.normal;
                             const children = [];
 
-                            // 若当前列挂接「变更与签证款」
                             if (this.changeOrder && Number(this.changeOrder.attachCol) === Number(d.col)) {
                                 const bw = 122;
                                 const bh = 42;
@@ -382,16 +412,11 @@ export default {
                                 );
                             }
 
-                            // 主链卡片矩形
                             children.push(
                                 {
                                     type: 'rect',
                                     shape: { x, y, width: nw, height: nh, r: 6 },
-                                    style: {
-                                        fill: sty.fill,
-                                        stroke: sty.stroke,
-                                        lineWidth: sty.sw
-                                    }
+                                    style: { fill: sty.fill, stroke: sty.stroke, lineWidth: sty.sw }
                                 },
                                 {
                                     type: 'text',
@@ -460,8 +485,6 @@ export default {
                                     }
                                 }
                             );
-
-                            // 主链向右连接箭头
                             if (idx < this.mainChain.length - 1) {
                                 const next = this.mainChain[idx + 1];
                                 const nextCenter = api.coord([next.col, 105]);
@@ -493,12 +516,8 @@ export default {
                             }
                             return { type: 'group', children };
                         },
-                        data: this.mainChain.map((item, idx) => ({
-                            value: [item.col, 105],
-                            raw: { kind: 'main', item, idx }
-                        }))
-                    },
-                    // Series 1：各单位泳道背景、左侧标题与连接箭头
+                        data: mainItems
+                    },          // Series 1：各单位泳道背景、左侧标题与连接箭头
                     {
                         type: 'custom',
                         coordinateSystem: 'cartesian2d',
@@ -521,25 +540,21 @@ export default {
                             const nw = Math.max(82, Math.min(106, slotW - 10));
 
                             const children = [
-                                // 泳道交替底色
                                 {
                                     type: 'rect',
                                     shape: { x: bandX, y: bandY, width: bandW, height: bandH },
                                     style: { fill: laneIdx % 2 ? '#fbfdfc' : '#f7faf8' }
                                 },
-                                // 左侧色条
                                 {
                                     type: 'rect',
                                     shape: { x: bandX, y: bandY, width: 3.5, height: bandH },
                                     style: { fill: lane.color || '#2d5a43' }
                                 },
-                                // 底部边框线
                                 {
                                     type: 'line',
                                     shape: { x1: bandX, y1: bandY + bandH, x2: bandX + bandW, y2: bandY + bandH },
                                     style: { stroke: '#eef2ef', lineWidth: 1 }
                                 },
-                                // 左侧单位名称与合同拨付摘要
                                 {
                                     type: 'text',
                                     style: {
@@ -575,7 +590,6 @@ export default {
                                 }
                             ];
 
-                            // 泳道内相邻节点连线
                             const nodes = lane.nodes || [];
                             const midY = bandY + bandH / 2;
                             for (let k = 0; k < nodes.length - 1; k++) {
@@ -615,10 +629,7 @@ export default {
 
                             return { type: 'group', children };
                         },
-                        data: lanes.map((lane, idx) => ({
-                            value: [1, idx + 0.5],
-                            raw: { kind: 'laneBg', lane }
-                        }))
+                        data: laneBgItems
                     },
                     // Series 2：各单位泳道节点卡片（可点击下钻）
                     {
@@ -628,7 +639,9 @@ export default {
                         yAxisIndex: 1,
                         z: 3,
                         renderItem: (params, api) => {
-                            const raw = params.data.raw;
+                            const itemObj = laneNodeItems[params.dataIndex];
+                            if (!itemObj || !itemObj.raw) return null;
+                            const raw = itemObj.raw;
                             const nd = raw.node;
                             const center = api.coord([nd.col, raw.laneIdx + 0.5]);
                             const slotW = api.size([1, 0])[0];
@@ -743,15 +756,7 @@ export default {
 
                             return { type: 'group', children };
                         },
-                        data: lanes.reduce((acc, lane, laneIdx) => {
-                            (lane.nodes || []).forEach((node) => {
-                                acc.push({
-                                    value: [node.col, laneIdx + 0.5],
-                                    raw: { kind: 'laneNode', laneName: lane.name, laneIdx, node }
-                                });
-                            });
-                            return acc;
-                        }, [])
+                        data: laneNodeItems
                     }
                 ]
             };

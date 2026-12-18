@@ -5,7 +5,10 @@
     <!-- 顶部简单导航栏，方便测试页面跳转 -->
     <div class="nav">
       <router-link to="/">首页 (HelloWorld)</router-link> |
-      <router-link to="/about">第二个页面 (About)</router-link>
+      <router-link to="/about">第二个页面 (About)</router-link> |
+      <router-link to="/global-sup">全局审批 (GlobalSup)</router-link> |
+      <router-link to="/project-fund">项目资金 (ProjectFund)</router-link> |
+      <router-link to="/project-sup">项目审批 (ProjectSup)</router-link>
     </div>
 
     <!-- 🌟 路由页面渲染出口，默认会渲染 HelloWorld -->

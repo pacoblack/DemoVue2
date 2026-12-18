@@ -2,6 +2,9 @@ import Vue from 'vue'
 import VueRouter from 'vue-router'
 import HelloWorld from '../components/HelloWorld.vue'
 import AboutPage from '../views/AboutPage.vue'
+import GlobalSup from '../views/cockpit/sup/index.vue'
+import ProjectFund from '../views/cockpit/project-fund/index.vue'
+import ProjectSup from '../views/cockpit/project-sup/index.vue'
 
 Vue.use(VueRouter)
 
@@ -17,7 +20,22 @@ const routes = [
     path: '/about',
     name: 'About',
     component: AboutPage
-  }
+  },
+  {
+    path: '/global-sup',
+    name: 'GlobalSup',
+    component: GlobalSup
+  },
+  {
+    path: '/project-fund',
+    name: 'ProjectFund',
+    component: ProjectFund
+  },
+  {
+    path: '/project-sup',
+    name: 'ProjectSup',
+    component: ProjectSup
+  },
 ]
 
 const router = new VueRouter({
