@@ -1,5 +1,9 @@
 <template>
-  <div class="cockpit-pie-wrapper" :style="{ height: height }">
+  <div
+    class="cockpit-pie-wrapper"
+    :class="{ 'is-big-type': bigType }"
+    :style="{ height: height }"
+  >
     <!-- 顶部多 Tab 切换区 -->
     <div v-if="hasTabs" class="pie-tabs-header">
       <div
@@ -13,6 +17,11 @@
       </div>
     </div>
 
+    <!-- 可选副标题/汇总行（如：总使用额度：1017.13万元） -->
+    <div v-if="subTitle" class="pie-sub-title">
+      {{ subTitle }}
+    </div>
+
     <!-- 空数据占位 -->
     <div v-if="!currentList || currentList.length === 0" class="pie-empty">
       {{ emptyText }}
@@ -22,10 +31,7 @@
     <div
       v-else
       class="pie-content-body"
-      :class="[
-        `legend-${legendPosition}`,
-        { 'is-big-type': bigType }
-      ]"
+      :class="`legend-${effectiveLegendPosition}`"
     >
       <!-- 左侧/上方：ECharts 图形容器 -->
       <div class="pie-chart-box">
@@ -39,11 +45,11 @@
 
       <!-- 右侧/下方：自定义图例列表 -->
       <div
-        v-if="legendPosition !== 'none'"
+        v-if="effectiveLegendPosition !== 'none'"
         class="pie-legend-box"
         :class="[
-          `layout-${legendLayout}`,
-          { 'is-bottom': legendPosition === 'bottom' }
+          `layout-${effectiveLegendLayout}`,
+          { 'is-bottom': effectiveLegendPosition === 'bottom' }
         ]"
       >
         <div
@@ -61,14 +67,14 @@
             :style="{ backgroundColor: item.color }"
           ></span>
 
-          <!-- 模式 A：三列对齐（名称 | 百分比 | 数值+单位） -->
-          <template v-if="legendLayout === 'columns'">
+          <!-- 模式 A：三列对齐（bigType 默认样式：名称 | 百分比 | 数值+单位） -->
+          <template v-if="effectiveLegendLayout === 'columns'">
             <span class="legend-name" :title="item.name">{{ item.name }}</span>
             <span class="legend-percent">{{ item.percent }}%</span>
             <span class="legend-value">{{ item.formattedValue }}{{ item.unit }}</span>
           </template>
 
-          <!-- 模式 B：斜杠拼接（名称 / 数值 单位） -->
+          <!-- 模式 B：斜杠拼接（常规模式：名称 / 数值 单位） -->
           <template v-else>
             <span class="legend-name" :title="item.name">{{ item.name }}</span>
             <span class="legend-separator">/</span>
@@ -82,14 +88,23 @@
 <script>
 import CockpitBaseChart from './CockpitBaseChart.vue'
 
+// 常规模式配色
 const DEFAULT_COLORS = [
-  '#233D2C',
-  '#D49B2A',
+  '#26402B',
+  '#D3822A',
+  '#B53B34',
   '#4B7A47',
-  '#5A9E6F',
-  '#8FC36E',
-  '#B84A39',
   '#3B6E8C'
+]
+
+// bigType 模式专属配色（对应截图中的深绿/琥珀黄/墨绿/浅绿阶梯色）
+const BIG_TYPE_COLORS = [
+  '#233527',
+  '#D8A11D',
+  '#3D6B35',
+  '#5A9652',
+  '#7AC16C',
+  '#A3D695'
 ]
 
 export default {
@@ -106,21 +121,20 @@ export default {
     valueKey: { type: String, default: 'value' },
     colors: { type: Array, default: () => [] },
     // 是否为环图
-    donut: { type: Boolean, default: false },
+    donut: { type: Boolean, default: true },
     // 环中心显示的文字
     centerText: { type: String, default: '' },
+    // 图表上方汇总副标题（如："总使用额度：1017.13万元"）
+    subTitle: { type: String, default: '' },
     decimals: { type: Number, default: -1 },
     percentDecimals: { type: Number, default: 1 },
     // 定制单位
     unit: { type: String, default: '' },
     // right / bottom / none
     legendPosition: { type: String, default: 'bottom' },
-    // columns (三列对齐) / inline (名称 / 数值)
-    legendLayout: { type: String, default: 'inline' },
-    // 是否在扇区内部显示百分比
-    showInsideLabel: { type: Boolean, default: true },
     height: { type: String, default: '280px' },
     emptyText: { type: String, default: '暂无数据' },
+    // bigType 为 true 时自动启用“右侧三列对齐 + 隐藏环内文字 + 精致环宽”样式
     bigType: { type: Boolean, default: false }
   },
   data() {
@@ -132,6 +146,19 @@ export default {
   computed: {
     hasTabs() {
       return Array.isArray(this.multiData) && this.multiData.length > 0
+    },
+    // bigType 时强制图例在右侧（除非显式传 'none'）
+    effectiveLegendPosition() {
+      if (this.legendPosition === 'none') return 'none'
+      return this.bigType ? 'right' : this.legendPosition
+    },
+    // bigType 时采用三列对齐（名称 | 百分比 | 数值+单位），否则采用行内斜杠拼接
+    effectiveLegendLayout() {
+      return this.bigType ? 'columns' : 'inline'
+    },
+    // bigType 时不在环内显示百分比，常规模式显示
+    effectiveShowInsideLabel() {
+      return !this.bigType
     },
     currentList() {
       if (this.hasTabs) {
@@ -150,7 +177,8 @@ export default {
       return this.unit
     },
     palette() {
-      return this.colors && this.colors.length > 0 ? this.colors : DEFAULT_COLORS
+      if (this.colors && this.colors.length > 0) return this.colors
+      return this.bigType ? BIG_TYPE_COLORS : DEFAULT_COLORS
     },
     totalValue() {
       return this.currentList.reduce((sum, item, idx) => {
@@ -186,7 +214,12 @@ export default {
       })
     },
     chartOption() {
-      const radius = this.donut ? ['52%', '84%'] : ['0%', '84%']
+      // bigType 环图外径略收紧、环壁更精致；常规模式环壁较宽以容纳内部百分比标签
+      const radius = this.donut
+        ? this.bigType
+          ? ['54%', '78%']
+          : ['50%', '84%']
+        : ['0%', '82%']
 
       return {
         color: this.palette,
@@ -215,7 +248,7 @@ export default {
               left: 'center',
               top: 'center',
               textStyle: {
-                fontSize: this.bigType ? 16 : 13,
+                fontSize: this.bigType ? 15 : 13,
                 fontWeight: 600,
                 color: '#374151',
                 lineHeight: 20
@@ -232,14 +265,14 @@ export default {
               borderWidth: 0
             },
             label: {
-              show: this.showInsideLabel,
+              show: this.effectiveShowInsideLabel,
               position: 'inside',
               formatter: (params) => {
                 if (params.percent < 5) return ''
                 return `${params.percent.toFixed(this.percentDecimals)}%`
               },
               color: '#FFFFFF',
-              fontSize: this.bigType ? 13 : 11,
+              fontSize: 11,
               fontWeight: 500,
               textShadowColor: 'rgba(0, 0, 0, 0.35)',
               textShadowBlur: 3
@@ -249,7 +282,7 @@ export default {
             },
             emphasis: {
               scale: true,
-              scaleSize: 5
+              scaleSize: 4
             },
             data: this.formattedList.map((item) => ({
               name: item.name,
@@ -351,6 +384,16 @@ export default {
     }
   }
 
+  /* 汇总副标题行（对应截图：总使用额度：1017.13万元） */
+  .pie-sub-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #1F2937;
+    line-height: 20px;
+    margin-bottom: 8px;
+    flex-shrink: 0;
+  }
+
   .pie-empty {
     flex: 1;
     display: flex;
@@ -373,12 +416,12 @@ export default {
       flex-direction: row;
 
       .pie-chart-box {
-        width: 46%;
+        width: 44%;
         height: 100%;
       }
 
       .pie-legend-box {
-        width: 54%;
+        width: 56%;
         max-height: 100%;
         overflow-y: auto;
       }
@@ -407,13 +450,6 @@ export default {
       .pie-chart-box {
         width: 100%;
         height: 100%;
-      }
-    }
-
-    &.is-big-type {
-      .pie-legend-box .legend-row {
-        font-size: 14px;
-        padding: 6px 8px;
       }
     }
   }
@@ -458,11 +494,23 @@ export default {
       }
     }
 
-    /* 布局 A：三列对齐（名称 | 百分比 | 数值+单位） */
+    /* bigType 专属三列对齐（名称 | 百分比 | 数值+单位） */
     &.layout-columns {
+      gap: 10px;
+      padding-right: 8px;
+
       .legend-row {
+        font-size: 13px;
+        line-height: 20px;
+
+        .legend-marker {
+          width: 11px;
+          height: 11px;
+          margin-right: 10px;
+        }
+
         .legend-name {
-          flex: 1;
+          flex: 1.3;
           min-width: 0;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -471,25 +519,25 @@ export default {
         }
 
         .legend-percent {
-          width: 54px;
+          flex: 0.6;
+          min-width: 48px;
           text-align: right;
           color: #4B5563;
           margin-left: 8px;
-          flex-shrink: 0;
         }
 
         .legend-value {
-          width: 82px;
+          flex: 1;
+          min-width: 84px;
           text-align: right;
           font-weight: 500;
           color: #1F2937;
-          margin-left: 8px;
-          flex-shrink: 0;
+          margin-left: 12px;
         }
       }
     }
 
-    /* 布局 B：行内斜杠拼接（名称 / 数值 单位） */
+    /* 常规模式行内斜杠拼接（名称 / 数值 单位） */
     &.layout-inline {
       .legend-row {
         .legend-name {
@@ -514,6 +562,18 @@ export default {
         width: fit-content;
         max-width: 100%;
         margin: 0 auto;
+      }
+    }
+  }
+
+  /* bigType 模式下图表占比略微收紧，给右侧三列文字留足空间 */
+  &.is-big-type {
+    .pie-content-body.legend-right {
+      .pie-chart-box {
+        width: 40%;
+      }
+      .pie-legend-box {
+        width: 60%;
       }
     }
   }
