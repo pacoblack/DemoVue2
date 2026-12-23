@@ -444,7 +444,7 @@ export default {
                                     style: {
                                         text: d.title,
                                         x: center[0],
-                                        y: y + 14,
+                                        y: y + 19,
                                         textAlign: 'center',
                                         fill: sty.title,
                                         font: 'bold 11px "Microsoft YaHei", sans-serif'
@@ -455,7 +455,7 @@ export default {
                                     style: {
                                         text: `合同约定 ${d.planDate}`,
                                         x: center[0],
-                                        y: y + 29,
+                                        y: y + 34,
                                         textAlign: 'center',
                                         fill: sty.sub,
                                         font: '8.2px "Microsoft YaHei", sans-serif'
@@ -466,7 +466,7 @@ export default {
                                     style: {
                                         text: `实际完成 ${d.actualDate}`,
                                         x: center[0],
-                                        y: y + 42,
+                                        y: y + 47,
                                         textAlign: 'center',
                                         fill: sty.sub,
                                         font: '8.2px "Microsoft YaHei", sans-serif'
@@ -477,7 +477,7 @@ export default {
                                     style: {
                                         text: d.amountText,
                                         x: center[0],
-                                        y: y + 59,
+                                        y: y + 64,
                                         textAlign: 'center',
                                         fill: sty.pct,
                                         font: 'bold 9.2px "Microsoft YaHei", sans-serif'
@@ -713,7 +713,7 @@ export default {
                                 style: {
                                     text: nd.title,
                                     x: center[0],
-                                    y: y + 14,
+                                    y: y + 19,
                                     textAlign: 'center',
                                     fill: sty.title,
                                     font: 'bold 9.5px "Microsoft YaHei", sans-serif'
@@ -726,7 +726,7 @@ export default {
                                     style: {
                                         text: nd.sub1,
                                         x: center[0],
-                                        y: y + 26,
+                                        y: y + 31,
                                         textAlign: 'center',
                                         fill: sty.sub,
                                         font: '7.5px "Microsoft YaHei", sans-serif'
@@ -740,7 +740,7 @@ export default {
                                     style: {
                                         text: nd.sub2,
                                         x: center[0],
-                                        y: y + 37,
+                                        y: y + 42,
                                         textAlign: 'center',
                                         fill: sty.sub,
                                         font: '7.5px "Microsoft YaHei", sans-serif'
@@ -754,7 +754,7 @@ export default {
                                     style: {
                                         text: nd.pct,
                                         x: center[0],
-                                        y: y + 50,
+                                        y: y + 55,
                                         textAlign: 'center',
                                         fill: sty.pct,
                                         font: 'bold 10.5px "Microsoft YaHei", sans-serif'
@@ -765,7 +765,7 @@ export default {
                                     style: {
                                         text: nd.cum,
                                         x: center[0],
-                                        y: y + 61,
+                                        y: y + 66,
                                         textAlign: 'center',
                                         fill: sty.cum,
                                         font: 'bold 7.5px "Microsoft YaHei", sans-serif'

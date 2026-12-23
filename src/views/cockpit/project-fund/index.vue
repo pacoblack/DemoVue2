@@ -1,213 +1,298 @@
 <template>
-    <div v-loading="loading" class="project-fund-page">
-        <!-- 1. 资金流向情况 -->
-        <div class="card">
-            <div class="card-head">
-                <h3>
-                    资金流向情况
-                    <span class="note">（项目—标段—第三方服务企业/施工单位—农民工工资专户/工程资金专户—农民工/材料商/分包单位—材料商）</span>
-                </h3>
-                <div class="head-right">
-                    <div class="legend">
-                        <span><i style="background:#2d5a43"></i>资金正常</span>
-                        <span><i style="background:#a8501f"></i>存在预警</span>
-                    </div>
-                    <button type="button" class="btn-detail" @click="openWarnSummaryModal">预警汇总 ▸</button>
-                    <button type="button" class="btn-detail" @click="openFlowTableModal">详情 ▸</button>
-                </div>
+  <div v-loading="loading" class="project-fund-page">
+    <div class="dashboard-main-grid">
+      <!-- ==================== 左侧列（资金流向 + 资金用途分布） ==================== -->
+      <div class="left-column">
+        <!-- 1. 左上：资金流向情况 -->
+        <div class="card flow-card">
+          <div class="card-head">
+            <h3>资金流向情况</h3>
+            <div class="head-right">
+              <div class="legend">
+                <span><i style="background:#2d5a43"></i>资金正常</span>
+                <span><i style="background:#a8501f"></i>存在预警</span>
+              </div>
+              <button type="button" class="btn-detail" @click="openWarnSummaryModal">预警汇总</button>
+              <button type="button" class="btn-detail" @click="openFlowTableModal">详情</button>
             </div>
+          </div>
 
-            <empty-state v-if="!loading && (!nodes || !nodes.length)" text="当前项目暂无资金流向数据" sub-text="可切换项目或检查监管账户流水对接状态"
-                height="360px" :show-retry="true" @retry="loadData" />
-            <div v-else ref="flowChartEl" class="flow-echarts-box"></div>
+          <empty-state
+            v-if="!loading && (!nodes || !nodes.length)"
+            text="当前项目暂无资金流向数据"
+            sub-text="可切换项目或检查监管账户流水对接状态"
+            height="100%"
+            :show-retry="true"
+            @retry="loadData"
+          />
+          <div v-else ref="flowChartEl" class="flow-echarts-box"></div>
         </div>
 
-        <!-- 2. 资金执行进度 -->
-        <div class="card" style="margin-top: 12px;">
+        <!-- 2. 左下：总包 & 分包资金用途分布（并排双卡片） -->
+        <div class="usage-bottom-grid">
+          <!-- 总包资金用途分布 -->
+          <div class="card usage-card">
             <div class="card-head">
-                <h3>
-                    资金执行进度
-                    <span class="note">（施工单位（总包）/ 分包单位 ｜ 执行状态分档口径同全局偏差波段）</span>
-                </h3>
-                <div class="legend">
-                    <span><i style="background:#3b6ea5"></i>超前</span>
-                    <span><i style="background:#2d9d5f"></i>正常</span>
-                    <span><i style="background:#d9a34a"></i>滞后</span>
-                    <span><i style="background:#a8501f"></i>严重滞后</span>
+              <h4>总包资金用途分布（按资金用途）</h4>
+              <button type="button" class="btn-detail" @click="openUsageModal('contractor')">详情</button>
+            </div>
+            <div class="usage-total-line">
+              总使用额度：<b>{{ contractorUsageTotal.toFixed(2) }}万元</b>
+            </div>
+            <div class="usage-body">
+              <ring-progress-chart
+                mode="donut"
+                size="126px"
+                :items="contractorDonutItems"
+              />
+              <div class="usage-legend-list">
+                <div v-if="!contractorActiveUsage.length" class="empty-usage-tip">
+                  本项目暂无该类支付，各用途已使用额度为 0
                 </div>
+                <div
+                  v-for="(item, idx) in contractorActiveUsage"
+                  :key="item.name"
+                  class="usage-legend-row"
+                >
+                  <span class="u-name" :title="item.name">
+                    <i class="u-dot" :style="{ background: getUsageColor(idx) }"></i>
+                    {{ item.name }}
+                  </span>
+                  <span class="u-pct">
+                    {{ ((item.paid / contractorUsageTotal) * 100).toFixed(1) }}%
+                  </span>
+                  <span class="u-val">
+                    {{ item.paid.toFixed(2) }}万元
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 分包资金用途分布 -->
+          <div class="card usage-card">
+            <div class="card-head">
+              <h4>分包资金用途分布（按资金用途）</h4>
+              <button type="button" class="btn-detail" @click="openUsageModal('subcontractor')">详情</button>
+            </div>
+            <div class="usage-total-line">
+              总使用额度：<b>{{ subcontractorUsageTotal.toFixed(2) }}万元</b>
+            </div>
+            <div class="usage-body">
+              <ring-progress-chart
+                mode="donut"
+                size="126px"
+                :items="subcontractorDonutItems"
+              />
+              <div class="usage-legend-list">
+                <div v-if="!subcontractorActiveUsage.length" class="empty-usage-tip">
+                  本项目暂无该类支付，各用途已使用额度为 0
+                </div>
+                <div
+                  v-for="(item, idx) in subcontractorActiveUsage"
+                  :key="item.name"
+                  class="usage-legend-row"
+                >
+                  <span class="u-name" :title="item.name">
+                    <i class="u-dot" :style="{ background: getUsageColor(idx) }"></i>
+                    {{ item.name }}
+                  </span>
+                  <span class="u-pct">
+                    {{ ((item.paid / subcontractorUsageTotal) * 100).toFixed(1) }}%
+                  </span>
+                  <span class="u-val">
+                    {{ item.paid.toFixed(2) }}万元
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== 右侧列（资金执行进度 + 月度支付趋势） ==================== -->
+      <div class="right-column">
+        <!-- 3. 右上：资金执行进度（胶囊Tab切换总包/分包） -->
+        <div class="card exec-card">
+          <div class="card-head">
+            <h3>
+              资金执行进度
+              <span class="note">（施工单位（总包）/ 分包单位 ｜ 执行状态分档口径同全局偏差波段）</span>
+            </h3>
+          </div>
+
+          <empty-state
+            v-if="!loading && (!nodes || !nodes.length)"
+            text="暂无资金执行进度数据"
+            height="100%"
+          />
+          <template v-else>
+            <!-- 胶囊 Tab 切换 -->
+            <div class="exec-tab-bar">
+              <div
+                class="exec-tab-btn"
+                :class="{ 'is-active': activeExecTab === 'contractor' }"
+                @click="activeExecTab = 'contractor'"
+              >
+                施工单位（总包）资金执行进度
+              </div>
+              <div
+                class="exec-tab-btn"
+                :class="{ 'is-active': activeExecTab === 'subcontractor' }"
+                @click="activeExecTab = 'subcontractor'"
+              >
+                分包单位资金执行进度
+              </div>
             </div>
 
-            <empty-state v-if="!loading && (!nodes || !nodes.length)" text="暂无资金执行进度数据" height="260px" />
-            <template v-else>
-                <!-- 上排：总包/分包环形进度 | 月度支付趋势双柱图 -->
-                <div class="exec-top-grid">
-                    <div class="prog-panel">
-                        <div class="sub-sec-title">施工单位（总包）资金执行进度</div>
-                        <div class="donut-row">
-                            <div class="donut-item">
-                                <div class="d-title">资金拨付进度</div>
-                                <ring-progress-chart mode="gauge" size="104px" :percent="contractorPayProg"
-                                    :color="contractorBand.color" />
-                                <div class="d-meta">
-                                    拨付 <b>{{ execution.contractor.paid.toFixed(2) }}</b> ÷ 合同 <b>{{
-                                        execution.contractor.contract.toFixed(2) }}</b> 万元<br>
-                                    合同进度 <b>{{ execution.contractProgress.toFixed(1) }}%</b> ｜ 拨付进度偏差
-                                    <b>{{ contractorDev > 0 ? '+' : '' }}{{ contractorDev.toFixed(1) }}</b> pt<br>
-                                    判定：<b>{{ contractorBand.label }}</b>
-                                </div>
-                            </div>
+            <!-- 总包 Tab 内容 -->
+            <template v-if="activeExecTab === 'contractor'">
+              <div class="section-note">
+                画面中间：总包专户收支差额为 <b>{{ execution.contractor.gapAmt.toFixed(2) }}</b> 万元（拨付
+                {{ execution.contractor.paid.toFixed(2) }} − 支出 {{ execution.contractor.out.toFixed(2) }}），收支进度差为
+                <b>{{ execution.contractor.gapRate > 0 ? '+' : '' }}{{ Number(execution.contractor.gapRate || 0).toFixed(1) }}%</b>。系施工单位垫款。
+              </div>
 
-                            <div class="donut-item">
-                                <div class="d-title">专户资金支出进度</div>
-                                <ring-progress-chart mode="gauge" size="104px" :percent="contractorOutProg"
-                                    color="#4a7c5d" />
-                                <div class="d-meta">
-                                    支出 <b>{{ execution.contractor.out.toFixed(2) }}</b> ÷ 合同 <b>{{
-                                        execution.contractor.contract.toFixed(2) }}</b> 万元<br>
-                                    支付进度偏差
-                                    <b>{{ contractorOutDev > 0 ? '+' : '' }}{{ contractorOutDev.toFixed(1) }}</b> pt
-                                </div>
-                            </div>
-                        </div>
-                        <div class="section-note">
-                            总包专户收支差额为 <b>{{ execution.contractor.gapAmt.toFixed(2) }}</b> 万元（拨付
-                            {{ execution.contractor.paid.toFixed(2) }} − 支出 {{ execution.contractor.out.toFixed(2)
-                            }}），收支进度差为
-                            <b>{{ execution.contractor.gapRate > 0 ? '+' : '' }}{{ Number(execution.contractor.gapRate
-                                || 0).toFixed(1) }}%</b>。系施工单位垫款。
-                        </div>
-
-                        <div class="sub-sec-title" style="margin-top: 14px;">分包单位资金执行进度</div>
-                        <div class="donut-row">
-                            <div class="donut-item">
-                                <div class="d-title">分包资金拨付进度</div>
-                                <ring-progress-chart mode="gauge" size="104px" :percent="subPayProg" color="#9db3a7" />
-                                <div class="d-meta">
-                                    拨付 <b>{{ execution.subcontractor.paid.toFixed(2) }}</b> ÷ 合同 <b>{{
-                                        execution.subcontractor.contract.toFixed(2) }}</b> 万元<br>
-                                    拨付进度偏差 <b>—</b>
-                                </div>
-                            </div>
-                            <div class="donut-item">
-                                <div class="d-title">分包专户资金支出进度</div>
-                                <ring-progress-chart mode="gauge" size="104px" :percent="subOutProg" color="#9db3a7" />
-                                <div class="d-meta">
-                                    支出 <b>{{ execution.subcontractor.out.toFixed(2) }}</b> ÷ 合同 <b>{{
-                                        execution.subcontractor.contract.toFixed(2) }}</b> 万元<br>
-                                    支付进度偏差 <b>—</b>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="section-note">
-                            分包专户收支差额为 <b>{{ execution.subcontractor.gapAmt }}</b> 万元，收支进度差为 <b>—</b>。本项目暂无分包合同（专业分包费限额 0
-                            万元），系施工单位（总包）暂无对下拨付。
-                        </div>
-                    </div>
-
-                    <!-- 右侧：月度支付趋势（ECharts 双柱图） -->
-                    <div class="trend-panel">
-                        <div class="trend-caption">
-                            单位：万元 ｜ 合计 <b>{{ trendTotalAmount }}</b> 万元（农民工工资 / 工程款）
-                        </div>
-                        <div ref="trendChartEl" class="trend-echarts-box"></div>
-                    </div>
+              <div class="donut-row">
+                <div class="donut-item">
+                  <ring-progress-chart
+                    mode="gauge"
+                    size="112px"
+                    :percent="contractorPayProg"
+                    :color="contractorBand.color"
+                  />
+                  <div class="d-title">资金拨付进度</div>
+                  <div class="d-meta">
+                    拨付 <b>{{ execution.contractor.paid.toFixed(2) }}</b> ÷ 合同 <b>{{ execution.contractor.contract.toFixed(2) }}</b> 万元<br>
+                    合同进度 <b>{{ execution.contractProgress.toFixed(1) }}%</b> ｜ 拨付进度偏差
+                    <b>{{ contractorDev > 0 ? '+' : '' }}{{ contractorDev.toFixed(1) }}</b> pt<br>
+                    判定：<b>{{ contractorBand.label }}</b>
+                  </div>
                 </div>
 
-                <!-- 下排：总包/分包资金用途分布 -->
-                <div class="usage-bottom-grid">
-                    <div class="usage-box">
-                        <div class="card-head">
-                            <h4>总包资金用途分布（按资金用途）</h4>
-                            <button type="button" class="btn-detail" @click="openUsageModal('contractor')">详情 ▸</button>
-                        </div>
-                        <div class="usage-body">
-                            <ring-progress-chart mode="donut" size="132px" :items="contractorDonutItems"
-                                center-title="总使用额度" :center-value="`${contractorUsageTotal.toFixed(2)} 万元`" />
-                            <div class="usage-legend-list">
-                                <div v-if="!contractorActiveUsage.length" class="empty-usage-tip">
-                                    本项目暂无该类支付，各用途已使用额度为 0
-                                </div>
-                                <div v-for="(item, idx) in contractorActiveUsage" :key="item.name"
-                                    class="usage-legend-row">
-                                    <span>
-                                        <i class="u-dot" :style="{ background: getUsageColor(idx) }"></i>
-                                        {{ item.name }}
-                                    </span>
-                                    <span class="u-val">
-                                        {{ ((item.paid / contractorUsageTotal) * 100).toFixed(1) }}% {{
-                                        item.paid.toFixed(2) }} 万元
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="usage-box">
-                        <div class="card-head">
-                            <h4>分包资金用途分布（按资金用途）</h4>
-                            <button type="button" class="btn-detail" @click="openUsageModal('subcontractor')">详情
-                                ▸</button>
-                        </div>
-                        <div class="usage-body">
-                            <ring-progress-chart mode="donut" size="132px" :items="subcontractorDonutItems"
-                                center-title="总使用额度" :center-value="`${subcontractorUsageTotal.toFixed(2)} 万元`" />
-                            <div class="usage-legend-list">
-                                <div v-if="!subcontractorActiveUsage.length" class="empty-usage-tip">
-                                    本项目暂无该类支付，各用途已使用额度为 0
-                                </div>
-                                <div v-for="(item, idx) in subcontractorActiveUsage" :key="item.name"
-                                    class="usage-legend-row">
-                                    <span>
-                                        <i class="u-dot" :style="{ background: getUsageColor(idx) }"></i>
-                                        {{ item.name }}
-                                    </span>
-                                    <span class="u-val">
-                                        {{ ((item.paid / subcontractorUsageTotal) * 100).toFixed(1) }}% {{
-                                        item.paid.toFixed(2) }} 万元
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                <div class="donut-item">
+                  <ring-progress-chart
+                    mode="gauge"
+                    size="112px"
+                    :percent="contractorOutProg"
+                    color="#4a7c5d"
+                  />
+                  <div class="d-title">专户资金支出进度</div>
+                  <div class="d-meta">
+                    支出 <b>{{ execution.contractor.out.toFixed(2) }}</b> ÷ 合同 <b>{{ execution.contractor.contract.toFixed(2) }}</b> 万元<br>
+                    支付进度偏差
+                    <b>{{ contractorOutDev > 0 ? '+' : '' }}{{ contractorOutDev.toFixed(1) }}</b> pt
+                  </div>
                 </div>
+              </div>
             </template>
-        </div>
-        <!-- 详情下钻弹窗 -->
-        <el-dialog :visible.sync="dialogVisible" width="980px" top="5vh" custom-class="cockpit-dialog" append-to-body>
-            <div slot="title" class="dialog-header">
-                <div class="d-title">{{ modalTitle }}</div>
-                <div v-if="modalSub" class="d-sub">{{ modalSub }}</div>
-            </div>
 
-            <div v-if="modalNote" class="modal-note-box">{{ modalNote }}</div>
+            <!-- 分包 Tab 内容 -->
+            <template v-else>
+              <div class="section-note">
+                分包专户收支差额为 <b>{{ execution.subcontractor.gapAmt }}</b> 万元，收支进度差为 <b>—</b>。本项目暂无分包合同（专业分包费限额 0 万元），系施工单位（总包）暂无对下拨付。
+              </div>
 
-            <!-- 模式 A：表格类明细（资金流向汇总表 / 节点流水 / 用途明细） -->
-            <el-table v-if="modalMode === 'table'" :data="modalTableData" border size="small" max-height="460"
-                :row-class-name="tableRowClassName" class="cockpit-table">
-                <el-table-column v-for="(col, cIdx) in modalTableCols" :key="cIdx" :prop="`col_${cIdx}`" :label="col"
-                    :align="cIdx === 0 ? 'left' : 'center'" min-width="110" show-overflow-tooltip />
-            </el-table>
-
-            <!-- 模式 B：预警列表弹窗 -->
-            <div v-else-if="modalMode === 'warn'" class="warn-modal-body">
-                <div v-for="(grp, gIdx) in modalWarnGroups" :key="gIdx" class="warn-group">
-                    <div class="w-group-title">{{ grp.groupTitle }}（{{ grp.items.length }} 条）</div>
-                    <div v-for="(w, wIdx) in grp.items" :key="wIdx" class="warn-item">
-                        <span class="w-tag" :class="{ done: w.done }">{{ w.done ? '已处理' : '待反馈' }}</span>
-                        <span class="w-name">{{ w.name }}</span>
-                        <span class="w-meta">{{ w.level }}</span>
-                        <span class="w-meta">触发 {{ w.triggerDate }}</span>
-                        <span class="w-meta">上一处理单位 {{ w.prevUnit || '—' }}</span>
-                        <span class="w-meta">上一处理时间 {{ w.prevTime || '—' }}</span>
-                    </div>
+              <div class="donut-row">
+                <div class="donut-item">
+                  <ring-progress-chart
+                    mode="gauge"
+                    size="112px"
+                    :percent="subPayProg"
+                    color="#9db3a7"
+                  />
+                  <div class="d-title">分包资金拨付进度</div>
+                  <div class="d-meta">
+                    拨付 <b>{{ execution.subcontractor.paid.toFixed(2) }}</b> ÷ 合同 <b>{{ execution.subcontractor.contract.toFixed(2) }}</b> 万元<br>
+                    拨付进度偏差 <b>—</b>
+                  </div>
                 </div>
-            </div>
 
-            <div slot="footer" class="dialog-footer">
-                <el-button size="small" class="btn-close-modal" @click="dialogVisible = false">关闭本页</el-button>
+                <div class="donut-item">
+                  <ring-progress-chart
+                    mode="gauge"
+                    size="112px"
+                    :percent="subOutProg"
+                    color="#9db3a7"
+                  />
+                  <div class="d-title">分包专户资金支出进度</div>
+                  <div class="d-meta">
+                    支出 <b>{{ execution.subcontractor.out.toFixed(2) }}</b> ÷ 合同 <b>{{ execution.subcontractor.contract.toFixed(2) }}</b> 万元<br>
+                    支付进度偏差 <b>—</b>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </template>
+        </div>
+
+        <!-- 4. 右下：月度支付趋势（独立卡片） -->
+        <div class="card trend-card">
+          <div class="card-head">
+            <div class="trend-caption">
+              单位：万元 ｜ 六个月合计 <b>{{ trendTotalAmount }}</b> 万元 ＝ 累计支付 <b>{{ contractorUsageTotal.toFixed(2) }}</b> 万元
             </div>
-        </el-dialog>
+          </div>
+          <div ref="trendChartEl" class="trend-echarts-box"></div>
+        </div>
+      </div>
     </div>
+    <!-- 详情下钻弹窗 -->
+    <el-dialog
+      :visible.sync="dialogVisible"
+      width="980px"
+      top="5vh"
+      custom-class="cockpit-dialog"
+      append-to-body
+    >
+      <div slot="title" class="dialog-header">
+        <div class="d-title">{{ modalTitle }}</div>
+        <div v-if="modalSub" class="d-sub">{{ modalSub }}</div>
+      </div>
+
+      <div v-if="modalNote" class="modal-note-box">{{ modalNote }}</div>
+
+      <!-- 模式 A：表格类明细 -->
+      <el-table
+        v-if="modalMode === 'table'"
+        :data="modalTableData"
+        border
+        size="small"
+        max-height="460"
+        :row-class-name="tableRowClassName"
+        class="cockpit-table"
+      >
+        <el-table-column
+          v-for="(col, cIdx) in modalTableCols"
+          :key="cIdx"
+          :prop="`col_${cIdx}`"
+          :label="col"
+          :align="cIdx === 0 ? 'left' : 'center'"
+          min-width="110"
+          show-overflow-tooltip
+        />
+      </el-table>
+
+      <!-- 模式 B：预警列表弹窗 -->
+      <div v-else-if="modalMode === 'warn'" class="warn-modal-body">
+        <div v-for="(grp, gIdx) in modalWarnGroups" :key="gIdx" class="warn-group">
+          <div class="w-group-title">{{ grp.groupTitle }}（{{ grp.items.length }} 条）</div>
+          <div v-for="(w, wIdx) in grp.items" :key="wIdx" class="warn-item">
+            <span class="w-tag" :class="{ done: w.done }">{{ w.done ? '已处理' : '待反馈' }}</span>
+            <span class="w-name">{{ w.name }}</span>
+            <span class="w-meta">{{ w.level }}</span>
+            <span class="w-meta">触发 {{ w.triggerDate }}</span>
+            <span class="w-meta">上一处理单位 {{ w.prevUnit || '—' }}</span>
+            <span class="w-meta">上一处理时间 {{ w.prevTime || '—' }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div slot="footer" class="dialog-footer">
+        <el-button size="small" class="btn-close-modal" @click="dialogVisible = false">关闭本页</el-button>
+      </div>
+    </el-dialog>
+  </div>
 </template>
 
 <script>
@@ -217,14 +302,14 @@ import EmptyState from '@/components/cockpit/EmptyState.vue';
 import RingProgressChart from '@/components/cockpit/RingProgressChart.vue';
 
 const USAGE_COLORS = [
-    '#2d9d5f',
-    '#4a7c5d',
-    '#3b6ea5',
-    '#d9a34a',
-    '#a8501f',
-    '#7ba88f',
-    '#8c6bb1',
-    '#c0503d'
+  '#233527',
+  '#d8a11d',
+  '#3d6b35',
+  '#5a9652',
+  '#7ac16c',
+  '#3b6ea5',
+  '#8c6bb1',
+  '#c0503d'
 ];
 
 export default {
@@ -245,6 +330,7 @@ export default {
     },
     data() {
         return {
+            activeExecTab: 'contractor', // 'contractor' | 'subcontractor'
             loading: false,
             projectName: '',
             nodes: [],
@@ -798,7 +884,7 @@ export default {
                         type: 'bar',
                         barMaxWidth: 20,
                         barGap: '20%',
-                        itemStyle: { color: '#2d9d5f', borderRadius: [3, 3, 0, 0] },
+                        itemStyle: { color: '#98bfa4', borderRadius: [3, 3, 0, 0] },
                         label: {
                             show: true,
                             position: 'top',
@@ -813,7 +899,7 @@ export default {
                         name: '工程款',
                         type: 'bar',
                         barMaxWidth: 20,
-                        itemStyle: { color: '#7ba88f', borderRadius: [3, 3, 0, 0] },
+                        itemStyle: { color: '#2b4738', borderRadius: [3, 3, 0, 0] },
                         label: {
                             show: true,
                             position: 'top',
@@ -956,266 +1042,359 @@ export default {
 };
 </script>
 
-<style scoped>
+<style lang="less" scoped>
 .project-fund-page {
-    max-width: 1600px;
-    margin: 0 auto;
-    padding: 18px 22px 30px;
-    background: #f4f7f5;
-    color: #3a3a3a;
-    font-size: 14px;
+  width: 100%;
+  height: calc(100vh - 54px);
+  min-height: 660px;
+  padding: 12px 16px;
+  box-sizing: border-box;
+  background: #edf1ef;
+  color: #3a3a3a;
+  font-size: 13px;
+
+  /* 左右双栏主网格：左列 1.28fr，右列 1fr */
+  .dashboard-main-grid {
+    display: grid;
+    grid-template-columns: 1.28fr 1fr;
+    gap: 12px;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* 左侧列：上流向(1.32fr) + 下用途分布(1fr) */
+  .left-column {
+    display: grid;
+    grid-template-rows: 1.32fr 1fr;
+    gap: 12px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* 右侧列：上执行进度(1fr) + 下月度趋势(1.05fr) */
+  .right-column {
+    display: grid;
+    grid-template-rows: 1fr 1.05fr;
+    gap: 12px;
+    min-width: 0;
+    min-height: 0;
+  }
 }
 
 .card {
-    background: #fff;
-    border: 1px solid #dde5e0;
-    border-radius: 6px;
-    padding: 13px 16px 12px;
-    box-shadow: 0 1px 3px rgba(31, 70, 52, 0.06);
-    display: flex;
-    flex-direction: column;
+  background: #ffffff;
+  border: 1px solid #dde5e0;
+  border-radius: 6px;
+  padding: 12px 16px;
+  box-shadow: 0 1px 3px rgba(31, 70, 52, 0.05);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
 .card-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 
-.card h3 {
+  h3,
+  h4 {
+    margin: 0;
     font-size: 14px;
     color: #1f4634;
     font-weight: bold;
-}
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 
-.card h3 .note {
-    font-size: 11px;
-    color: #6f7d76;
-    font-weight: normal;
-    margin-left: 6px;
+    .note {
+      font-size: 11px;
+      color: #6f7d76;
+      font-weight: normal;
+      margin-left: 4px;
+    }
+  }
 }
 
 .head-right {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
 .legend {
-    display: flex;
-    gap: 12px;
-    font-size: 11px;
-    color: #6f7d76;
-    align-items: center;
-    flex-wrap: wrap;
-}
+  display: flex;
+  gap: 10px;
+  font-size: 11px;
+  color: #6f7d76;
+  align-items: center;
 
-.legend i {
+  i {
     display: inline-block;
-    width: 11px;
-    height: 11px;
+    width: 10px;
+    height: 10px;
     margin-right: 4px;
     border-radius: 2px;
     vertical-align: -1px;
+  }
 }
 
 .btn-detail {
-    font-size: 11.5px;
-    color: #fff;
+  font-size: 12px;
+  color: #4b5563;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  border-radius: 4px;
+  padding: 2px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+
+  &:hover {
     background: #2d5a43;
-    border: none;
-    border-radius: 4px;
-    padding: 4px 11px;
-    cursor: pointer;
-    letter-spacing: 0.5px;
-    white-space: nowrap;
+    border-color: #2d5a43;
+    color: #ffffff;
+  }
 }
 
-.btn-detail:hover {
-    background: #1f4634;
-}
-
+/* 1. 左上：资金流向图表容器 */
 .flow-echarts-box {
-    width: 100%;
-    height: 500px;
-    margin-top: 8px;
-    background: linear-gradient(180deg, #fbfdfc 0%, #f4faf6 100%);
-    border-radius: 10px;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin-top: 8px;
+  background: #f5f7f6;
+  border-radius: 6px;
 }
 
-.exec-top-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 16px;
-    align-items: start;
-    margin-top: 8px;
-}
-
-.sub-sec-title {
-    font-size: 12.5px;
-    color: #1f4634;
-    font-weight: bold;
-}
-
-.donut-row {
-    display: flex;
-    gap: 12px;
-    justify-content: space-around;
-    margin-top: 8px;
-    flex-wrap: wrap;
-}
-
-.donut-item {
-    flex: 1;
-    min-width: 160px;
-    text-align: center;
-}
-
-.donut-item .d-title {
-    font-size: 13px;
-    color: #1f4634;
-    font-weight: bold;
-    margin-bottom: 4px;
-}
-
-.donut-item .d-meta {
-    font-size: 11px;
-    color: #6f7d76;
-    line-height: 1.7;
-    margin-top: 4px;
-}
-
-.donut-item .d-meta b {
-    color: #3a3a3a;
-}
-
-.section-note {
-    font-size: 12px;
-    color: #6f7d76;
-    margin-top: 6px;
-    line-height: 1.7;
-}
-
-.section-note b {
-    color: #2d5a43;
-}
-
-.trend-panel {
-    display: flex;
-    flex-direction: column;
-}
-
-.trend-caption {
-    font-size: 11.5px;
-    color: #6f7d76;
-    margin-top: 6px;
-}
-
-.trend-caption b {
-    color: #1f4634;
-}
-
-.trend-echarts-box {
-    width: 100%;
-    height: 310px;
-    margin-top: 4px;
-}
-
+/* 2. 左下：总包 & 分包资金用途分布双卡片 */
 .usage-bottom-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 14px;
-    margin-top: 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+
+  .usage-card {
+    .usage-total-line {
+      font-size: 13px;
+      color: #374151;
+      margin-top: 8px;
+      flex-shrink: 0;
+
+      b {
+        color: #1f2937;
+        font-weight: 600;
+      }
+    }
+
+    .usage-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 4px;
+    }
+
+    .usage-legend-list {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      color: #4b5563;
+
+      .usage-legend-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+
+        .u-name {
+          flex: 1.3;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          color: #374151;
+        }
+
+        .u-dot {
+          display: inline-block;
+          width: 9px;
+          height: 9px;
+          border-radius: 2px;
+          margin-right: 6px;
+          vertical-align: middle;
+        }
+
+        .u-pct {
+          width: 42px;
+          text-align: right;
+          color: #6b7280;
+          flex-shrink: 0;
+        }
+
+        .u-val {
+          width: 72px;
+          text-align: right;
+          color: #1f2937;
+          font-weight: 500;
+          flex-shrink: 0;
+        }
+      }
+
+      .empty-usage-tip {
+        color: #9db3a7;
+        font-size: 12px;
+      }
+    }
+  }
 }
 
-.usage-box {
-    border: 1px solid #dde5e0;
-    border-radius: 6px;
-    padding: 10px 12px 10px;
-}
-
-.usage-box h4 {
-    font-size: 13px;
-    color: #1f4634;
-    font-weight: bold;
-}
-
-.usage-body {
+/* 3. 右上：资金执行进度 */
+.exec-card {
+  .exec-tab-bar {
     display: flex;
-    gap: 14px;
     align-items: center;
-    margin-top: 8px;
-}
+    justify-content: center;
+    gap: 10px;
+    margin-top: 10px;
+    flex-shrink: 0;
 
-.usage-legend-list {
-    flex: 1;
-    min-width: 0;
+    .exec-tab-btn {
+      padding: 4px 16px;
+      font-size: 12px;
+      border-radius: 14px;
+      background: #f3f4f6;
+      color: #4b5563;
+      cursor: pointer;
+      transition: all 0.2s;
+
+      &:hover {
+        color: #1f4634;
+      }
+
+      &.is-active {
+        background: #2b4738;
+        color: #ffffff;
+        font-weight: 500;
+      }
+    }
+  }
+
+  .section-note {
     font-size: 11.5px;
     color: #6f7d76;
-    line-height: 2;
-}
+    margin-top: 8px;
+    line-height: 1.5;
+    text-align: center;
+    flex-shrink: 0;
 
-.usage-legend-row {
+    b {
+      color: #2d5a43;
+    }
+  }
+
+  .donut-row {
+    flex: 1;
+    min-height: 0;
     display: flex;
-    justify-content: space-between;
-    gap: 10px;
+    align-items: center;
+    justify-content: space-around;
+    gap: 12px;
+    margin-top: 6px;
+
+    .donut-item {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+
+      .d-title {
+        font-size: 12.5px;
+        color: #1f4634;
+        font-weight: bold;
+        margin-top: 6px;
+      }
+
+      .d-meta {
+        font-size: 11px;
+        color: #6f7d76;
+        line-height: 1.55;
+        margin-top: 3px;
+
+        b {
+          color: #374151;
+        }
+      }
+    }
+  }
 }
 
-.u-dot {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    margin-right: 5px;
+/* 4. 右下：月度支付趋势 */
+.trend-card {
+  .trend-caption {
+    font-size: 12px;
+    color: #4b5563;
+
+    b {
+      color: #1f2937;
+    }
+  }
+
+  .trend-echarts-box {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    margin-top: 4px;
+  }
 }
 
-.u-val {
-    color: #2d5a43;
-    font-weight: bold;
-    white-space: nowrap;
-}
-
-.empty-usage-tip {
-    color: #9db3a7;
-}
-
-.dialog-header .d-title {
+/* 弹窗样式 */
+.dialog-header {
+  .d-title {
     font-size: 16px;
     font-weight: bold;
     color: #1f4634;
-}
+  }
 
-.dialog-header .d-sub {
+  .d-sub {
     font-size: 12px;
     color: #6f7d76;
     margin-top: 4px;
+  }
 }
 
 .modal-note-box {
-    font-size: 12px;
-    color: #6f7d76;
-    margin-bottom: 12px;
-    line-height: 1.7;
-    background: #f7faf8;
-    padding: 8px 12px;
-    border-radius: 5px;
-    border: 1px solid #dde5e0;
+  font-size: 12px;
+  color: #6f7d76;
+  margin-bottom: 12px;
+  line-height: 1.7;
+  background: #f7faf8;
+  padding: 8px 12px;
+  border-radius: 5px;
+  border: 1px solid #dde5e0;
 }
 
 .warn-group {
-    margin-bottom: 12px;
-}
+  margin-bottom: 12px;
 
-.w-group-title {
+  .w-group-title {
     font-size: 12.5px;
     font-weight: bold;
     color: #1f4634;
     margin-bottom: 6px;
-}
+  }
 
-.warn-item {
+  .warn-item {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -1225,71 +1404,87 @@ export default {
     margin-bottom: 7px;
     background: #fff;
     flex-wrap: wrap;
-}
 
-.w-tag {
-    flex: 0 0 48px;
-    text-align: center;
-    font-size: 10.5px;
-    font-weight: bold;
-    border-radius: 9px;
-    padding: 2px 0;
-    background: #fdecea;
-    color: #c0503d;
-}
+    .w-tag {
+      flex: 0 0 48px;
+      text-align: center;
+      font-size: 10.5px;
+      font-weight: bold;
+      border-radius: 9px;
+      padding: 2px 0;
+      background: #fdecea;
+      color: #c0503d;
 
-.w-tag.done {
-    background: #e8f3ec;
-    color: #2d5a43;
-}
+      &.done {
+        background: #e8f3ec;
+        color: #2d5a43;
+      }
+    }
 
-.w-name {
-    flex: 1;
-    font-size: 13px;
-    color: #1f4634;
-    font-weight: bold;
-    min-width: 180px;
-}
+    .w-name {
+      flex: 1;
+      font-size: 13px;
+      color: #1f4634;
+      font-weight: bold;
+      min-width: 180px;
+    }
 
-.w-meta {
-    font-size: 11px;
-    color: #6f7d76;
+    .w-meta {
+      font-size: 11px;
+      color: #6f7d76;
+    }
+  }
 }
 
 .dialog-footer {
-    text-align: center;
-}
+  text-align: center;
 
-.btn-close-modal {
+  .btn-close-modal {
     background: #2d5a43;
     color: #fff;
     border: none;
     padding: 6px 20px;
     letter-spacing: 2px;
-}
 
-.btn-close-modal:hover {
-    background: #1f4634;
-    color: #fff;
+    &:hover {
+      background: #1f4634;
+      color: #fff;
+    }
+  }
 }
 
 ::v-deep .cockpit-table th {
-    background: #e8f0eb !important;
-    color: #1f4634 !important;
-    font-weight: bold;
+  background: #e8f0eb !important;
+  color: #1f4634 !important;
+  font-weight: bold;
 }
 
 ::v-deep .cockpit-table .sum-row td {
-    background: #f7faf8 !important;
-    font-weight: bold;
-    color: #2d5a43;
+  background: #f7faf8 !important;
+  font-weight: bold;
+  color: #2d5a43;
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1280px) {
+  .project-fund-page {
+    height: auto;
 
-    .exec-top-grid,
-    .usage-bottom-grid {
-        grid-template-columns: 1fr;
+    .dashboard-main-grid {
+      grid-template-columns: 1fr;
     }
+
+    .left-column,
+    .right-column {
+      grid-template-rows: auto;
+    }
+
+    .flow-echarts-box {
+      height: 360px;
+    }
+
+    .trend-echarts-box {
+      height: 280px;
+    }
+  }
 }
 </style>
