@@ -311,6 +311,35 @@ const USAGE_COLORS = [
   '#8c6bb1',
   '#c0503d'
 ];
+// ==================== 资金流向图配置项 ====================
+const FLOW_CHART_CONFIG = {
+    // 1. 节点尺寸配置（nodeWidth 设为 null 时自适应宽度，设为数字如 145 则固定宽度）
+    nodeWidth: null,
+    nodeMinWidth: 122,
+    nodeMaxWidth: 162,
+    nodeHeight: 88,
+    nodeRadius: 22,
+
+    // 2. 节点内部字体与垂直偏移配置（相对于节点顶部 y）
+    titleFontSize: 11.5,
+    titleOffsetY_2Lines: 17,
+    titleOffsetY_3Lines: 15,
+
+    lineFontSize: 10,
+    amountFontSize: 10.5,
+    lineStartOffsetY_2Lines: 39,
+    lineStartOffsetY_3Lines: 34,
+    lineGap_2Lines: 19,
+    lineGap_3Lines: 16.5,
+
+    // 3. 二级节点溢出折叠配置
+    collapseTargetCol: 2, // 目标列索引（2 代表二级节点列，设为 null 则所有列生效）
+    maxVisibleNodes: 5, // 单列最大展示节点数（含最后一个 "..." 节点，设为 5 即展示 4 个真实节点 + 1 个 "..."）
+
+    // 4. 纵向滚动条配置
+    maxRowsWithoutScroll: 4, // 超过该行数时开启右侧纵向滚动条
+    visibleRowSpan: 3.6 // 单屏可视的行跨度
+};
 
 export default {
     name: 'ProjectFundPage',
@@ -448,6 +477,108 @@ export default {
         }
     },
     methods: {
+        // 辅助方法 A：处理同列节点超过上限时的折叠（生成 "..." 节点并重定向连线）
+        buildCollapsedFlowData() {
+            const cfg = FLOW_CHART_CONFIG;
+            const colGroups = {};
+            this.nodes.forEach((n) => {
+                if (!colGroups[n.col]) colGroups[n.col] = [];
+                colGroups[n.col].push(n);
+            });
+
+            const displayNodes = [];
+            const redirectMap = {};
+
+            Object.keys(colGroups).forEach((colKey) => {
+                const col = Number(colKey);
+                const group = [...colGroups[col]].sort((a, b) => a.row - b.row);
+                const shouldCollapse =
+                    (cfg.collapseTargetCol === null || cfg.collapseTargetCol === col) &&
+                    group.length > cfg.maxVisibleNodes;
+
+                if (!shouldCollapse) {
+                    displayNodes.push(...group);
+                } else {
+                    const keepCount = Math.max(1, cfg.maxVisibleNodes - 1);
+                    const kept = group.slice(0, keepCount);
+                    const omitted = group.slice(keepCount);
+                    const lastKept = kept[kept.length - 1];
+                    const ellipsisId = `__ellipsis_col_${col}`;
+
+                    displayNodes.push(...kept);
+                    displayNodes.push({
+                        id: ellipsisId,
+                        col,
+                        row: lastKept.row + 1,
+                        level: lastKept.level || 'l2',
+                        title: '...',
+                        lines: [`其余 ${omitted.length} 个节点`, '悬停查看全部明细'],
+                        dashed: true,
+                        isEllipsis: true,
+                        omittedNodes: omitted
+                    });
+
+                    omitted.forEach((o) => {
+                        redirectMap[o.id] = ellipsisId;
+                    });
+                }
+            });
+
+            const displayEdges = [];
+            const edgeSet = new Set();
+            (this.edges || []).forEach((e) => {
+                const realSource = redirectMap[e.source] || e.source;
+                const realTarget = redirectMap[e.target] || e.target;
+                if (realSource === realTarget) return;
+
+                const sig = `${realSource}->${realTarget}`;
+                if (edgeSet.has(sig)) return;
+                edgeSet.add(sig);
+
+                const isRedirected = Boolean(redirectMap[e.target] || redirectMap[e.source]);
+                displayEdges.push({
+                    ...e,
+                    source: realSource,
+                    target: realTarget,
+                    labelTop: isRedirected ? '合并流向' : e.labelTop,
+                    labelBottom: isRedirected ? '详见悬停明细' : e.labelBottom
+                });
+            });
+
+            return { displayNodes, displayEdges };
+        },
+
+        // 辅助方法 B：生成 Tooltip 内容（支持展示 "..." 省略的节点清单）
+        formatFlowTooltip(params) {
+            const raw = params.data && params.data.raw;
+            if (!raw || raw.source) return '';
+
+            if (raw.isEllipsis && Array.isArray(raw.omittedNodes)) {
+                const itemsHtml = raw.omittedNodes
+                    .map((item) => {
+                        const info = (item.lines || []).join(' ｜ ');
+                        return `<div style="padding:3px 0;border-bottom:1px dashed rgba(255,255,255,0.18);">
+                            <span style="color:#ffd98a;font-weight:bold;">${item.title}</span>
+                            ${info ? `<span style="color:#e5e7eb;margin-left:6px;font-size:11px;">${info}</span>` : ''}
+                        </div>`;
+                    })
+                    .join('');
+                return [
+                    `<div style="font-weight:bold;margin-bottom:5px;color:#ffd98a;">被省略节点明细（共 ${raw.omittedNodes.length} 个）</div>`,
+                    `<div style="max-height:220px;overflow-y:auto;">${itemsHtml}</div>`
+                ].join('');
+            }
+
+            const hint =
+                raw.warnKey || raw.detailKey
+                    ? '<div style="color:#ffd98a;margin-top:4px;">点击查看明细 / 预警详情</div>'
+                    : '';
+            return [
+                `<div style="font-weight:bold;margin-bottom:3px;">${raw.title}</div>`,
+                ...raw.lines.map((l) => `<div>${l}</div>`),
+                hint
+            ].join('');
+        },
         getUsageColor(idx) {
             return USAGE_COLORS[idx % USAGE_COLORS.length];
         },
@@ -489,6 +620,7 @@ export default {
         },
 
         // 1. ECharts 资金流向树状图（支持点击「详情›」徽章或节点下钻）
+                // 1. ECharts 资金流向树状图
         renderFlowChart() {
             if (!this.nodes || !this.nodes.length || !this.$refs.flowChartEl) {
                 if (this.flowChart) {
@@ -502,8 +634,7 @@ export default {
                 this.flowChart = echarts.init(this.$refs.flowChartEl);
                 this.flowChart.on('click', (params) => {
                     const d = params.data && params.data.raw;
-                    if (!d) return;
-                    // 优先判断点击子元素名称：点击右上角 detailBadge 打开资金详情，否则打开预警或默认详情
+                    if (!d || d.isEllipsis) return;
                     const targetName = params.event && params.event.target && params.event.target.name;
                     if (targetName === 'detailBadge' && d.detailKey) {
                         this.openNodeDetail(d.detailKey);
@@ -517,6 +648,12 @@ export default {
                 });
             }
 
+            const cfg = FLOW_CHART_CONFIG;
+            const { displayNodes, displayEdges } = this.buildCollapsedFlowData();
+
+            const maxRow = displayNodes.reduce((max, n) => Math.max(max, Number(n.row || 0)), 0);
+            const needScroll = maxRow + 1 > cfg.maxRowsWithoutScroll;
+
             const LEVEL_STYLE = {
                 root: { fill: '#2d5a43', stroke: '#1f4634', sw: 1.4, title: '#ffffff', sub: 'rgba(255,255,255,0.85)', amt: '#ffd98a' },
                 l1: { fill: '#d7ecdf', stroke: '#8fbfa3', sw: 1.3, title: '#1f4634', sub: '#5f7d6c', amt: '#1f7a46' },
@@ -527,45 +664,59 @@ export default {
             };
 
             const nodeMap = {};
-            this.nodes.forEach((n) => {
+            displayNodes.forEach((n) => {
                 nodeMap[n.id] = n;
             });
 
-            // 自定义连线系列数据（绘制贝塞尔曲线 + 箭头 + 双行口径标注）
-            const edgeSeriesData = (this.edges || []).map((e, idx) => ({
-                value: [idx, 0],
-                raw: e
-            }));
+            const getBoxW = (api) => {
+                if (typeof cfg.nodeWidth === 'number') return cfg.nodeWidth;
+                const slotW = api.size([1, 0])[0];
+                return Math.max(cfg.nodeMinWidth, Math.min(cfg.nodeMaxWidth, slotW * 0.66));
+            };
 
-            // 自定义节点系列数据
-            const nodeSeriesData = this.nodes.map((n) => ({
-                value: [n.col, n.row],
-                raw: n
-            }));
+            const edgeSeriesData = displayEdges.map((e, idx) => ({ value: [idx, 0], raw: e }));
+            const nodeSeriesData = displayNodes.map((n) => ({ value: [n.col, n.row], raw: n }));
 
             const option = {
                 animationDuration: 350,
                 tooltip: {
                     trigger: 'item',
                     confine: true,
-                    backgroundColor: 'rgba(31, 70, 52, 0.95)',
+                    backgroundColor: 'rgba(31, 70, 52, 0.96)',
                     borderColor: '#1f4634',
                     textStyle: { color: '#fff', fontSize: 12 },
-                    formatter: (params) => {
-                        const raw = params.data && params.data.raw;
-                        if (!raw || raw.source) return '';
-                        const hint = raw.warnKey || raw.detailKey ? '<div style="color:#ffd98a;margin-top:4px;">点击查看明细 / 预警详情</div>' : '';
-                        return [`<div style="font-weight:bold;margin-bottom:3px;">${raw.title}</div>`, ...raw.lines.map((l) => `<div>${l}</div>`), hint].join('');
-                    }
+                    formatter: this.formatFlowTooltip
                 },
-                grid: {
-                    left: 16,
-                    right: 16,
-                    top: 14,
-                    bottom: 28
-                },
+                grid: { left: 16, right: needScroll ? 28 : 16, top: 14, bottom: 28 },
                 xAxis: { type: 'value', min: -0.45, max: 5.55, show: false },
-                yAxis: { type: 'value', min: -0.5, max: 3.6, inverse: true, show: false },
+                yAxis: { type: 'value', min: -0.5, max: Math.max(3.6, maxRow + 0.6), inverse: true, show: false },
+                dataZoom: needScroll
+                    ? [
+                        {
+                            type: 'slider',
+                            yAxisIndex: 0,
+                            right: 6,
+                            top: 16,
+                            bottom: 32,
+                            width: 10,
+                            startValue: -0.5,
+                            endValue: cfg.visibleRowSpan,
+                            zoomLock: true,
+                            showDetail: false,
+                            brushSelect: false,
+                            filterMode: 'none',
+                            borderColor: '#dde5e0',
+                            fillerColor: 'rgba(45, 90, 67, 0.35)'
+                        },
+                        {
+                            type: 'inside',
+                            yAxisIndex: 0,
+                            zoomOnMouseWheel: false,
+                            moveOnMouseWheel: true,
+                            filterMode: 'none'
+                        }
+                    ]
+                    : [],
                 graphic: [
                     {
                         type: 'text',
@@ -579,11 +730,12 @@ export default {
                     }
                 ],
                 series: [
-                    // 系列 0：资金流向连线与金额标签
+                    // 系列 0：连线与流向金额标注
                     {
                         type: 'custom',
                         coordinateSystem: 'cartesian2d',
                         silent: true,
+                        clip: true,
                         z: 1,
                         renderItem: (params, api) => {
                             const e = edgeSeriesData[params.dataIndex].raw;
@@ -593,8 +745,7 @@ export default {
 
                             const p1 = api.coord([src.col, src.row]);
                             const p2 = api.coord([tgt.col, tgt.row]);
-                            const slotW = api.size([1, 0])[0];
-                            const boxW = Math.max(122, Math.min(162, slotW * 0.66));
+                            const boxW = getBoxW(api);
 
                             const x1 = p1[0] + boxW / 2;
                             const y1 = p1[1];
@@ -608,67 +759,38 @@ export default {
                                 children: [
                                     {
                                         type: 'bezierCurve',
-                                        shape: {
-                                            x1,
-                                            y1,
-                                            x2: x2 - 4,
-                                            y2,
-                                            cpx1: x1 + 38,
-                                            cpy1: y1,
-                                            cpx2: x2 - 38,
-                                            cpy2: y2
-                                        },
+                                        shape: { x1, y1, x2: x2 - 4, y2, cpx1: x1 + 38, cpy1: y1, cpx2: x2 - 38, cpy2: y2 },
                                         style: { stroke: '#a9cbb8', lineWidth: 2, fill: 'none' }
                                     },
                                     {
                                         type: 'polygon',
-                                        shape: {
-                                            points: [
-                                                [x2, y2],
-                                                [x2 - 7, y2 - 4],
-                                                [x2 - 7, y2 + 4]
-                                            ]
-                                        },
+                                        shape: { points: [[x2, y2], [x2 - 7, y2 - 4], [x2 - 7, y2 + 4]] },
                                         style: { fill: '#a8c3b4' }
                                     },
                                     {
                                         type: 'text',
-                                        style: {
-                                            text: e.labelTop,
-                                            x: mx,
-                                            y: my - 15,
-                                            textAlign: 'center',
-                                            fill: '#8a9a90',
-                                            font: '10px "Microsoft YaHei", sans-serif'
-                                        }
+                                        style: { text: e.labelTop, x: mx, y: my - 15, textAlign: 'center', fill: '#8a9a90', font: '10px "Microsoft YaHei", sans-serif' }
                                     },
                                     {
                                         type: 'text',
-                                        style: {
-                                            text: e.labelBottom,
-                                            x: mx,
-                                            y: my - 2,
-                                            textAlign: 'center',
-                                            fill: '#1f7a46',
-                                            font: 'bold 10.5px "Microsoft YaHei", sans-serif'
-                                        }
+                                        style: { text: e.labelBottom, x: mx, y: my - 2, textAlign: 'center', fill: '#1f7a46', font: 'bold 10.5px "Microsoft YaHei", sans-serif' }
                                     }
                                 ]
                             };
                         },
                         data: edgeSeriesData
                     },
-                    // 系列 1：资金节点圆角卡片
+                    // 系列 1：节点卡片与角标
                     {
                         type: 'custom',
                         coordinateSystem: 'cartesian2d',
+                        clip: true,
                         z: 2,
                         renderItem: (params, api) => {
                             const n = nodeSeriesData[params.dataIndex].raw;
                             const center = api.coord([n.col, n.row]);
-                            const slotW = api.size([1, 0])[0];
-                            const boxW = Math.max(122, Math.min(162, slotW * 0.66));
-                            const boxH = 88;
+                            const boxW = getBoxW(api);
+                            const boxH = cfg.nodeHeight;
                             const x = center[0] - boxW / 2;
                             const y = center[1] - boxH / 2;
                             const sty = LEVEL_STYLE[n.level] || LEVEL_STYLE.l2;
@@ -676,15 +798,17 @@ export default {
 
                             const rows = n.lines || [];
                             const isThree = rows.length >= 3;
-                            const gap = isThree ? 16.5 : 19;
+                            const titleOffsetY = isThree ? cfg.titleOffsetY_3Lines : cfg.titleOffsetY_2Lines;
+                            const startOffsetY = isThree ? cfg.lineStartOffsetY_3Lines : cfg.lineStartOffsetY_2Lines;
+                            const gap = isThree ? cfg.lineGap_3Lines : cfg.lineGap_2Lines;
                             const titleX = center[0] - (n.detailKey ? 12 : 0);
 
                             const children = [
                                 {
                                     type: 'rect',
-                                    shape: { x, y, width: boxW, height: boxH, r: 22 },
+                                    shape: { x, y, width: boxW, height: boxH, r: cfg.nodeRadius },
                                     style: {
-                                        fill: isAlert ? '#fdf0ec' : sty.fill,
+                                        fill: n.isEllipsis ? '#f7faf8' : isAlert ? '#fdf0ec' : sty.fill,
                                         stroke: isAlert ? '#a8501f' : sty.stroke,
                                         lineWidth: isAlert ? 2 : sty.sw,
                                         lineDash: n.dashed ? [5, 4] : null,
@@ -692,19 +816,17 @@ export default {
                                         shadowOffsetY: 1.5,
                                         shadowColor: 'rgba(31, 70, 52, 0.1)'
                                     },
-                                    emphasis: {
-                                        style: { lineWidth: 2.5 }
-                                    }
+                                    emphasis: { style: { lineWidth: 2.5 } }
                                 },
                                 {
                                     type: 'text',
                                     style: {
                                         text: n.title,
                                         x: titleX,
-                                        y: y + (isThree ? 15 : 17),
+                                        y: y + titleOffsetY,
                                         textAlign: 'center',
                                         fill: sty.title,
-                                        font: 'bold 11.5px "Microsoft YaHei", sans-serif'
+                                        font: `bold ${n.isEllipsis ? cfg.titleFontSize + 3 : cfg.titleFontSize}px "Microsoft YaHei", sans-serif`
                                     }
                                 }
                             ];
@@ -716,13 +838,17 @@ export default {
                                     style: {
                                         text: txt,
                                         x: center[0],
-                                        y: y + (isThree ? 34 : 39) + rIdx * gap,
+                                        y: y + startOffsetY + rIdx * gap,
                                         textAlign: 'center',
-                                        fill: isLast ? sty.amt : sty.sub,
-                                        font: isLast ? 'bold 10.5px "Microsoft YaHei", sans-serif' : '10px "Microsoft YaHei", sans-serif'
+                                        fill: isLast && !n.isEllipsis ? sty.amt : sty.sub,
+                                        font:
+                                            isLast && !n.isEllipsis
+                                                ? `bold ${cfg.amountFontSize}px "Microsoft YaHei", sans-serif`
+                                                : `${cfg.lineFontSize}px "Microsoft YaHei", sans-serif`
                                     }
                                 });
                             });
+
                             // 右上角「详情›」徽章
                             if (n.detailKey) {
                                 const bw = 34;
@@ -739,17 +865,11 @@ export default {
                                     {
                                         type: 'text',
                                         name: 'detailBadge',
-                                        style: {
-                                            text: '详情›',
-                                            x: bx + bw / 2,
-                                            y: by + 11,
-                                            textAlign: 'center',
-                                            fill: '#ffffff',
-                                            font: 'bold 9px "Microsoft YaHei", sans-serif'
-                                        }
+                                        style: { text: '详情›', x: bx + bw / 2, y: by + 11, textAlign: 'center', fill: '#ffffff', font: 'bold 9px "Microsoft YaHei", sans-serif' }
                                     }
                                 );
                             }
+
                             // 外挂红色预警数字角标
                             if (n.warnCount) {
                                 const cxBadge = x + boxW + 5;
@@ -762,14 +882,7 @@ export default {
                                     },
                                     {
                                         type: 'text',
-                                        style: {
-                                            text: String(n.warnCount),
-                                            x: cxBadge,
-                                            y: cyBadge + 3.5,
-                                            textAlign: 'center',
-                                            fill: '#ffffff',
-                                            font: 'bold 10px "Microsoft YaHei", sans-serif'
-                                        }
+                                        style: { text: String(n.warnCount), x: cxBadge, y: cyBadge + 3.5, textAlign: 'center', fill: '#ffffff', font: 'bold 10px "Microsoft YaHei", sans-serif' }
                                     }
                                 );
                             }
@@ -781,6 +894,7 @@ export default {
             };
             this.flowChart.setOption(option, true);
         },
+
         // 2. ECharts 月度支付趋势双柱图
         renderTrendChart() {
             if (!this.monthlyTrend || !this.monthlyTrend.length || !this.$refs.trendChartEl) {
