@@ -9,119 +9,121 @@
       @retry="loadData"
     />
 
-    <template v-else>
-      <!-- 上排 5 卡：项目综合评分 | 项目波段分布 | 扣分规则 | 加分规则 | 项目红黑榜 -->
-      <div class="top-five-grid">
-        <!-- 1. 项目综合评分卡 -->
-        <div class="card">
-          <div class="card-head">
-            <h3>项目综合评分卡</h3>
+    <!-- 三上三下 6 卡网格布局 -->
+    <div v-else class="six-cards-grid">
+      <!-- 1. 上排左：项目波段分布情况 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>项目波段分布情况</h3>
+          <button type="button" class="btn-detail" @click="openDistModal">详情 ▸</button>
+        </div>
+        <div ref="distChartEl" class="mini-echarts-box"></div>
+      </div>
+
+      <!-- 2. 上排中：扣分规则情况 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>扣分规则情况</h3>
+          <div class="head-right">
+            <div class="legend">
+              <span><i style="background:#4a7c5d"></i>总扣分</span>
+              <span><i style="background:#d9a34a"></i>平均</span>
+            </div>
+            <button type="button" class="btn-detail" @click="openDeductModal">详情 ▸</button>
           </div>
-          <div class="score-header">
-            <span class="big-score">{{ Number(overview.avgScore || 0).toFixed(2) }}</span>
-            <span class="score-sub">分 · 全局平均</span>
-            <span class="score-delta" :class="{ down: overview.isDown }">{{ overview.deltaText }}</span>
-            <span class="score-warn">低于 90 分 {{ overview.below90Count }} 个</span>
-          </div>
+        </div>
+        <div ref="deductChartEl" class="mini-echarts-box"></div>
+      </div>
+
+      <!-- 3. 上排右：项目综合评分卡 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>项目综合评分卡</h3>
+        </div>
+        <div class="score-header">
+          <span class="big-score">{{ Number(overview.avgScore || 0).toFixed(2) }}</span>
+          <span class="score-sub">分 · 全局平均</span>
+          <span class="score-delta" :class="{ down: overview.isDown }">{{ overview.deltaText }}</span>
+          <span class="score-warn">低于 90 分 {{ overview.below90Count }} 个</span>
+        </div>
+        <div class="card-chart-body">
           <eval-radar-chart
             :axes="overview.axes"
-            chart-height="175px"
-            radius="58%"
+            chart-height="215px"
+            radius="60%"
             line-color="#2d5a43"
           />
         </div>
+      </div>
 
-        <!-- 2. 项目波段分布情况 -->
-        <div class="card">
-          <div class="card-head">
-            <h3>项目波段分布情况</h3>
-            <button type="button" class="btn-detail" @click="openDistModal">详情 ▸</button>
+      <!-- 4. 下排左：加分规则情况 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>加分规则情况</h3>
+          <div class="head-right">
+            <div class="legend">
+              <span><i style="background:#2d9d5f"></i>总加分</span>
+              <span><i style="background:#d9a34a"></i>平均</span>
+            </div>
+            <button type="button" class="btn-detail" @click="openBonusModal">详情 ▸</button>
           </div>
-          <div ref="distChartEl" class="mini-echarts-box"></div>
         </div>
+        <div ref="bonusChartEl" class="mini-echarts-box"></div>
+      </div>
 
-        <!-- 3. 扣分规则情况 -->
-        <div class="card">
-          <div class="card-head">
-            <h3>扣分规则情况</h3>
-            <div class="head-right">
-              <div class="legend">
-                <span><i style="background:#4a7c5d"></i>总扣分</span>
-                <span><i style="background:#d9a34a"></i>平均</span>
-              </div>
-              <button type="button" class="btn-detail" @click="openDeductModal">详情 ▸</button>
-            </div>
-          </div>
-          <div ref="deductChartEl" class="mini-echarts-box"></div>
+      <!-- 5. 下排中：项目红黑榜 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>项目红黑榜</h3>
         </div>
-
-        <!-- 4. 加分规则情况 -->
-        <div class="card">
-          <div class="card-head">
-            <h3>加分规则情况</h3>
-            <div class="head-right">
-              <div class="legend">
-                <span><i style="background:#2d9d5f"></i>总加分</span>
-                <span><i style="background:#d9a34a"></i>平均</span>
-              </div>
-              <button type="button" class="btn-detail" @click="openBonusModal">详情 ▸</button>
-            </div>
+        <div class="rank-body">
+          <div class="rank-group-title red">红榜 · 得分 TOP3</div>
+          <div v-for="(item, idx) in redList" :key="`red-${idx}`" class="rank-row">
+            <span class="tag red">TOP{{ idx + 1 }}</span>
+            <span class="r-name" :title="item.name">{{ item.name }}</span>
+            <span class="r-score red">{{ Number(item.score).toFixed(1) }}</span>
           </div>
-          <div ref="bonusChartEl" class="mini-echarts-box"></div>
-        </div>
 
-        <!-- 5. 项目红黑榜 -->
-        <div class="card">
-          <div class="card-head">
-            <h3>项目红黑榜</h3>
-          </div>
-          <div class="rank-body">
-            <div class="rank-group-title red">红榜 · 得分 TOP3</div>
-            <div v-for="(item, idx) in redList" :key="`red-${idx}`" class="rank-row">
-              <span class="tag red">TOP{{ idx + 1 }}</span>
-              <span class="r-name" :title="item.name">{{ item.name }}</span>
-              <span class="r-score red">{{ Number(item.score).toFixed(1) }}</span>
-            </div>
-
-            <div class="rank-group-title black">黑榜 · 得分末 3 位</div>
-            <div v-for="(item, idx) in blackList" :key="`blk-${idx}`" class="rank-row">
-              <span class="tag black">末{{ idx + 1 }}</span>
-              <span class="r-name" :title="item.name">{{ item.name }}</span>
-              <span class="r-score black">{{ Number(item.score).toFixed(1) }}</span>
-            </div>
+          <div class="rank-group-title black">黑榜 · 得分末 3 位</div>
+          <div v-for="(item, idx) in blackList" :key="`blk-${idx}`" class="rank-row">
+            <span class="tag black">末{{ idx + 1 }}</span>
+            <span class="r-name" :title="item.name">{{ item.name }}</span>
+            <span class="r-score black">{{ Number(item.score).toFixed(1) }}</span>
           </div>
         </div>
       </div>
 
-      <!-- 下排：七类单位评分卡 -->
-      <div class="card" style="margin-top: 12px;">
+      <!-- 6. 下排右：七类单位评分卡（带左侧切换列表与右侧联动雷达） -->
+      <div class="card">
         <div class="card-head">
           <h3>
             七类单位评分卡
-            <span class="note">（点击各单位评分数值可查看该类单位评分规则汇总）</span>
+            <span v-if="activeUnit" class="unit-warn-badge">
+              预警 {{ Number(activeUnit.warnCount || 0).toLocaleString() }} 条
+            </span>
           </h3>
+          <button
+            v-if="activeUnit"
+            type="button"
+            class="btn-detail"
+            @click="openUnitRuleModal(activeUnit)"
+          >
+            {{ activeUnit.name }}规则 ▸
+          </button>
         </div>
-        <div class="unit-cards-grid">
-          <div v-for="(u, idx) in unitCards" :key="u.name" class="u-card">
-            <h4>{{ u.name }}评分卡</h4>
-            <div
-              class="u-score"
-              :class="{ dn: Number(u.score) < 90 }"
-              @click="openUnitRuleModal(u, idx)"
-            >
-              {{ Number(u.score).toFixed(2) }}
-            </div>
-            <div class="u-warn">累计预警 {{ Number(u.warnCount || 0).toLocaleString() }} 条</div>
-            <eval-radar-chart
-              :axes="u.axes"
-              chart-height="155px"
-              radius="52%"
-              :font-size="9"
-            />
-          </div>
+        <div class="card-chart-body">
+          <eval-radar-chart
+            :show-list="true"
+            :multi-axes="unitCards"
+            chart-height="238px"
+            radius="52%"
+            :font-size="9.5"
+            line-color="#2d5a43"
+            @select-change="handleUnitSelect"
+          />
         </div>
       </div>
-    </template>
+    </div>
 
     <!-- 详情下钻弹窗 -->
     <el-dialog
@@ -194,6 +196,7 @@
     </el-dialog>
   </div>
 </template>
+
 <script>
 import * as echarts from 'echarts';
 import { fetchGlobalEvalData } from '@/api/cockpit';
@@ -213,7 +216,7 @@ export default {
     },
     mockMode: {
       type: String,
-      default: 'normal' // 'normal' | 'empty' | 'large'
+      default: 'normal'
     }
   },
   data() {
@@ -233,12 +236,13 @@ export default {
       redList: [],
       blackList: [],
       unitCards: [],
+      activeUnitIndex: 0,
       distChart: null,
       deductChart: null,
       bonusChart: null,
       // 弹窗状态
       dialogVisible: false,
-      modalType: 'table', // 'table' | 'unitRule'
+      modalType: 'table',
       modalTitle: '',
       modalSub: '',
       modalNote: '',
@@ -246,6 +250,12 @@ export default {
       modalTableRows: [],
       unitRuleRows: []
     };
+  },
+  computed: {
+    activeUnit() {
+      if (!this.unitCards || !this.unitCards.length) return null;
+      return this.unitCards[this.activeUnitIndex] || this.unitCards[0];
+    }
   },
   watch: {
     scope() {
@@ -264,6 +274,9 @@ export default {
     this.disposeCharts();
   },
   methods: {
+    handleUnitSelect({ index }) {
+      this.activeUnitIndex = index;
+    },
     disposeCharts() {
       ['distChart', 'deductChart', 'bonusChart'].forEach((key) => {
         if (this[key]) {
@@ -296,6 +309,7 @@ export default {
         this.redList = res.redList || [];
         this.blackList = res.blackList || [];
         this.unitCards = res.unitCards || [];
+        this.activeUnitIndex = 0;
 
         this.$nextTick(() => {
           this.renderDistChart();
@@ -357,29 +371,29 @@ export default {
           }
         },
         grid: {
-          left: 30,
-          right: 10,
-          top: 24,
-          bottom: 24
+          left: 34,
+          right: 12,
+          top: 26,
+          bottom: 26
         },
         xAxis: {
           type: 'category',
           data: this.scoreBuckets.map((d) => d.range),
           axisLine: { lineStyle: { color: '#c9d6cd' } },
           axisTick: { show: false },
-          axisLabel: { color: '#6f7d76', fontSize: 9.5, interval: 0 }
+          axisLabel: { color: '#6f7d76', fontSize: 10, interval: 0 }
         },
         yAxis: {
           type: 'value',
           axisLine: { show: false },
           axisTick: { show: false },
-          axisLabel: { color: '#9db3a7', fontSize: 9.5 },
+          axisLabel: { color: '#9db3a7', fontSize: 10 },
           splitLine: { lineStyle: { color: '#f2f6f4' } }
         },
         series: [
           {
             type: 'bar',
-            barMaxWidth: 26,
+            barMaxWidth: 30,
             data: this.scoreBuckets.map((d) => ({
               value: d.count,
               itemStyle: {
@@ -390,7 +404,7 @@ export default {
             label: {
               show: true,
               position: 'top',
-              fontSize: 10,
+              fontSize: 10.5,
               fontWeight: 'bold',
               color: '#1f4634'
             }
@@ -400,7 +414,6 @@ export default {
 
       this.distChart.setOption(option, true);
     },
-
     // 2. 扣分/加分规则双轴柱状图（左轴总分 / 右轴平均分）
     renderDualRuleChart(chartKey, refName, list, cfg) {
       const el = this.$refs[refName];
@@ -439,10 +452,10 @@ export default {
           }
         },
         grid: {
-          left: 34,
-          right: 30,
-          top: 26,
-          bottom: 36
+          left: 38,
+          right: 34,
+          top: 28,
+          bottom: 38
         },
         xAxis: {
           type: 'category',
@@ -451,9 +464,9 @@ export default {
           axisTick: { show: false },
           axisLabel: {
             color: '#6f7d76',
-            fontSize: 9,
+            fontSize: 9.5,
             interval: 0,
-            lineHeight: 11,
+            lineHeight: 12,
             formatter: (val) => (val && val.length > 6 ? `${val.slice(0, 6)}\n${val.slice(6, 12)}` : val)
           }
         },
@@ -464,7 +477,7 @@ export default {
             axisTick: { show: false },
             axisLabel: {
               color: '#9db3a7',
-              fontSize: 9,
+              fontSize: 9.5,
               formatter: (v) => (v >= 1000 ? `${v / 1000}k` : v)
             },
             splitLine: { lineStyle: { color: '#f2f6f4' } }
@@ -472,10 +485,10 @@ export default {
           {
             type: 'value',
             name: '分/项',
-            nameTextStyle: { color: '#8a5a12', fontSize: 8.5, padding: [0, 0, 0, 12] },
+            nameTextStyle: { color: '#8a5a12', fontSize: 9, padding: [0, 0, 0, 12] },
             axisLine: { show: false },
             axisTick: { show: false },
-            axisLabel: { color: '#8a5a12', fontSize: 9 },
+            axisLabel: { color: '#8a5a12', fontSize: 9.5 },
             splitLine: { show: false }
           }
         ],
@@ -484,13 +497,13 @@ export default {
             name: cfg.leftName,
             type: 'bar',
             yAxisIndex: 0,
-            barMaxWidth: 14,
+            barMaxWidth: 16,
             barGap: '20%',
             itemStyle: { color: cfg.leftColor, borderRadius: [2, 2, 0, 0] },
             label: {
               show: true,
               position: 'top',
-              fontSize: 8.5,
+              fontSize: 9,
               fontWeight: 'bold',
               color: cfg.leftTextColor,
               formatter: (p) => Number(p.value).toLocaleString()
@@ -501,12 +514,12 @@ export default {
             name: cfg.rightName,
             type: 'bar',
             yAxisIndex: 1,
-            barMaxWidth: 14,
+            barMaxWidth: 16,
             itemStyle: { color: '#d9a34a', borderRadius: [2, 2, 0, 0] },
             label: {
               show: true,
               position: 'top',
-              fontSize: 8.5,
+              fontSize: 9,
               fontWeight: 'bold',
               color: '#8a5a12',
               formatter: (p) => Number(p.value).toFixed(1)
@@ -537,7 +550,6 @@ export default {
       return list;
     },
 
-    // 波段分布「详情」
     openDistModal() {
       const list = this.scoreBuckets || [];
       const total = list.reduce((s, d) => s + Number(d.count || 0), 0);
@@ -561,7 +573,6 @@ export default {
       this.dialogVisible = true;
     },
 
-    // 扣分规则情况「详情」
     openDeductModal() {
       const list = this.deductRules || [];
       this.modalType = 'table';
@@ -582,7 +593,6 @@ export default {
       this.dialogVisible = true;
     },
 
-    // 加分规则情况「详情」
     openBonusModal() {
       const list = this.bonusRules || [];
       this.modalType = 'table';
@@ -604,7 +614,6 @@ export default {
       this.dialogVisible = true;
     },
 
-    // 点击单位评分数字 -> 评分规则汇总（按维度分组合并单元格）
     openUnitRuleModal(unit) {
       if (!unit || !unit.rules) return;
       const dimOrder = [];
@@ -662,19 +671,19 @@ export default {
 
     unitRuleSpanMethod({ row, columnIndex }) {
       if (row.isSum) {
-        if (columnIndex === 0) return;
-        if (columnIndex >= 1 && columnIndex <= 3) return;
-        return;
+        if (columnIndex === 0) return new Array(1, 4);
+        if (columnIndex >= 1 && columnIndex <= 3) return new Array(0, 0);
+        return new Array(1, 1);
       }
       if (columnIndex === 0 || columnIndex === 5) {
-        return row.rowSpan > 0 ? [row.rowSpan, 1] : [0, 0];
+        return row.rowSpan > 0 ? new Array(row.rowSpan, 1) : new Array(0, 0);
       }
-      return;
-    }
+      return new Array(1, 1);
+    },
+
   }
 };
 </script>
-
 <style scoped>
 .global-eval-page {
   max-width: 1600px;
@@ -684,51 +693,69 @@ export default {
   color: #3a3a3a;
   font-size: 14px;
 }
-.top-five-grid {
+
+/* 三上三下 6 卡片网格 */
+.six-cards-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 14px;
 }
+
 .card {
   background: #fff;
   border: 1px solid #dde5e0;
   border-radius: 6px;
-  padding: 12px 14px 10px;
+  padding: 13px 15px 11px;
   box-shadow: 0 1px 3px rgba(31, 70, 52, 0.06);
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 290px;
 }
+
 .card-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
+
 .card h3 {
-  font-size: 13.5px;
+  font-size: 14px;
   color: #1f4634;
   font-weight: bold;
   white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
-.card h3 .note {
+
+.unit-warn-badge {
   font-size: 11px;
-  color: #6f7d76;
   font-weight: normal;
-  margin-left: 6px;
+  color: #a8501f;
+  background: #fdf3ed;
+  border: 1px solid #f4d6c4;
+  padding: 1px 6px;
+  border-radius: 3px;
 }
+
 .head-right {
   display: flex;
   align-items: center;
   gap: 8px;
 }
+
 .legend {
   display: flex;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: #6f7d76;
   align-items: center;
 }
+
 .legend i {
   display: inline-block;
   width: 9px;
@@ -737,6 +764,7 @@ export default {
   border-radius: 2px;
   vertical-align: -1px;
 }
+
 .btn-detail {
   font-size: 11px;
   color: #fff;
@@ -747,65 +775,93 @@ export default {
   cursor: pointer;
   white-space: nowrap;
 }
+
 .btn-detail:hover {
   background: #1f4634;
 }
+
 .score-header {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   margin-top: 6px;
+  flex-shrink: 0;
 }
+
 .big-score {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: bold;
   color: #1f4634;
   line-height: 1.1;
 }
+
 .score-sub {
-  font-size: 10.5px;
+  font-size: 11px;
   color: #6f7d76;
 }
+
 .score-delta {
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: bold;
   color: #1f9d55;
 }
+
 .score-delta.down {
   color: #a8501f;
 }
+
 .score-warn {
-  font-size: 10px;
+  font-size: 10.5px;
   color: #a8501f;
   margin-left: auto;
 }
+
+.card-chart-body {
+  flex: 1;
+  min-height: 0;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+}
+
 .mini-echarts-box {
   width: 100%;
-  height: 205px;
+  flex: 1;
+  min-height: 230px;
   margin-top: 4px;
 }
+
 .rank-body {
-  margin-top: 6px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  margin-top: 4px;
 }
+
 .rank-group-title {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: bold;
-  margin: 6px 0 6px;
+  margin: 4px 0 7px;
 }
+
 .rank-group-title.red {
   color: #2d5a43;
 }
+
 .rank-group-title.black {
   color: #a8501f;
-  margin-top: 12px;
+  margin-top: 14px;
 }
+
 .rank-row {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 7px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
+
 .rank-row .tag {
   flex: 0 0 auto;
   font-size: 10px;
@@ -813,87 +869,60 @@ export default {
   border-radius: 3px;
   padding: 2px 6px;
 }
+
 .rank-row .tag.red {
   background: #2d5a43;
 }
+
 .rank-row .tag.black {
   background: #a8501f;
 }
+
 .rank-row .r-name {
-  font-size: 11.5px;
+  font-size: 12px;
   color: #3a3a3a;
   flex: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .rank-row .r-score {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: bold;
 }
+
 .rank-row .r-score.red {
   color: #2d5a43;
 }
+
 .rank-row .r-score.black {
   color: #a8501f;
 }
-.unit-cards-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 10px;
-}
-.u-card {
-  border: 1px solid #dde5e0;
-  border-radius: 5px;
-  padding: 10px 6px 6px;
-  background: #fcfdfc;
-  text-align: center;
-  min-width: 0;
-}
-.u-card h4 {
-  font-size: 12.5px;
-  color: #1f4634;
-  margin-bottom: 3px;
-}
-.u-score {
-  font-size: 17px;
-  font-weight: bold;
-  color: #2d5a43;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.u-score:hover {
-  color: #d98e4a;
-}
-.u-score.dn {
-  color: #d98e4a;
-}
-.u-warn {
-  font-size: 10.5px;
-  color: #6f7d76;
-  margin: 2px 0 4px;
-}
+
 .dialog-header .d-title {
   font-size: 16px;
   font-weight: bold;
   color: #1f4634;
 }
+
 .dialog-header .d-sub {
   font-size: 12px;
   color: #6f7d76;
   margin-top: 4px;
 }
+
 .modal-note {
   font-size: 11.5px;
   color: #6f7d76;
   margin-top: 10px;
   line-height: 1.7;
 }
+
 .dialog-footer {
   text-align: center;
 }
+
 .btn-close-modal {
   background: #2d5a43;
   color: #fff;
@@ -901,32 +930,33 @@ export default {
   padding: 6px 20px;
   letter-spacing: 2px;
 }
+
 .btn-close-modal:hover {
   background: #1f4634;
   color: #fff;
 }
+
 ::v-deep .cockpit-table th {
   background: #e8f0eb !important;
   color: #1f4634 !important;
   font-weight: bold;
 }
+
 ::v-deep .cockpit-table .sum-row td {
   background: #f7faf8 !important;
   font-weight: bold;
   color: #2d5a43;
 }
-@media (max-width: 1360px) {
-  .top-five-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .unit-cards-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+
+@media (max-width: 1200px) {
+  .six-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 900px) {
-  .top-five-grid,
-  .unit-cards-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+@media (max-width: 768px) {
+  .six-cards-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

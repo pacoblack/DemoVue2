@@ -11,65 +11,69 @@
       @retry="loadData"
     />
 
-    <div v-else class="layout">
-      <!-- 左侧：扣分规则情况 + 加分规则情况 -->
-      <div class="left-col">
-        <div class="card">
-          <div class="card-head">
-            <h4>扣分规则情况</h4>
-            <button type="button" class="btn-mini" @click="openDeductRuleModal">详情 ▸</button>
-          </div>
-          <div class="note">（汇总全部单位扣分事件，按该事件总扣分分值从多到少取前 5 条）</div>
-          <div ref="deductChartEl" class="rule-echarts-box"></div>
+    <!-- 三卡片布局：左上扣分规则 + 左下加分规则 + 右侧七类单位评分卡（上下与左右对齐） -->
+    <div v-else class="three-card-layout">
+      <!-- 1. 左上：扣分规则情况 -->
+      <div class="card area-deduct">
+        <div class="card-head">
+          <h4>扣分规则情况</h4>
+          <button type="button" class="btn-mini" @click="openDeductRuleModal">详情 ▸</button>
         </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h4>加分规则情况</h4>
-            <button type="button" class="btn-mini" @click="openBonusDetailModal">详情 ▸</button>
-          </div>
-          <div class="note">
-            （本项目累计加分 +{{ bonusTotalPoints }} 分；取前 5 条规则；加分与扣分对称计入综合评分，月度封顶 10 分、总分封顶 100 分）
-          </div>
-          <div ref="bonusChartEl" class="rule-echarts-box"></div>
-        </div>
+        <div class="note">（汇总全部单位扣分事件，按该事件总扣分分值从多到少取前 5 条）</div>
+        <div ref="deductChartEl" class="rule-echarts-box"></div>
       </div>
 
-      <!-- 右侧：七类单位评分雷达卡 + 项目综合评分卡 -->
-      <div class="radar-grid">
-        <div v-for="u in unitCards" :key="u.name" class="card radar-card">
-          <template v-if="u.isCombo">
-            <h4>项目综合评分卡</h4>
-            <div class="combo-score">{{ Number(u.score).toFixed(2) }}</div>
-            <div class="score-line">当前评分（四方单位评分之和 ÷ 4 · 纯展示）</div>
-            <eval-radar-chart
-              :axes="u.axes"
-              chart-height="190px"
-              radius="54%"
-              :font-size="10"
-            />
-          </template>
+      <!-- 2. 左下：加分规则情况 -->
+      <div class="card area-bonus">
+        <div class="card-head">
+          <h4>加分规则情况</h4>
+          <button type="button" class="btn-mini" @click="openBonusDetailModal">详情 ▸</button>
+        </div>
+        <div class="note">
+          （本项目累计加分 +{{ bonusTotalPoints }} 分；取前 5 条规则；加分与扣分对称计入综合评分，月度封顶 10 分、总分封顶 100 分）
+        </div>
+        <div ref="bonusChartEl" class="rule-echarts-box"></div>
+      </div>
 
-          <template v-else>
-            <h4>{{ u.name }}</h4>
-            <div class="score-line">
-              当前评分
-              <span class="score-num" @click="openUnitScoreModal(u)">{{ u.score }}</span>
-              <br />
-              当前需处理预警 {{ u.warnCount }} 条
-            </div>
-            <eval-radar-chart
-              :axes="u.axes"
-              chart-height="190px"
-              radius="54%"
-              :font-size="10"
-            />
-          </template>
+      <!-- 3. 右侧跨两行：七类单位评分卡（上沿对齐扣分规则，下沿对齐加分规则） -->
+      <div class="card area-unit">
+        <div class="card-head">
+          <h4>
+            七类单位评分卡
+            <span v-if="activeUnit && !activeUnit.isCombo" class="warn-tag">
+              需处理预警 {{ activeUnit.warnCount }} 条
+            </span>
+            <span v-else-if="activeUnit && activeUnit.isCombo" class="combo-tag">
+              四方单位评分之和 ÷ 4
+            </span>
+          </h4>
+          <button
+            v-if="activeUnit && !activeUnit.isCombo"
+            type="button"
+            class="btn-mini"
+            @click="openUnitScoreModal(activeUnit)"
+          >
+            {{ activeUnit.name.replace('评分卡', '') }}规则汇总 ▸
+          </button>
+        </div>
+        <div class="note">
+          （点击左侧各单位卡片切换查看多维评分雷达图；选中单类单位后可点击右上角查看具体扣分明细）
+        </div>
+        <div class="unit-radar-body">
+          <eval-radar-chart
+            :show-list="true"
+            :multi-axes="sevenUnitCards"
+            chart-height="100%"
+            radius="62%"
+            :font-size="11"
+            line-color="#2d5a43"
+            @select-change="handleUnitSelect"
+          />
         </div>
       </div>
     </div>
 
-    <!-- 弹窗 1：单类单位评分规则汇总（点击单位评分数字触发） -->
+    <!-- 弹窗 1：单类单位评分规则汇总 -->
     <el-dialog
       :visible.sync="unitDialogVisible"
       width="780px"
@@ -179,7 +183,7 @@ export default {
     },
     mockMode: {
       type: String,
-      default: 'normal' // 'normal' | 'empty' | 'large'
+      default: 'normal'
     }
   },
   data() {
@@ -187,6 +191,7 @@ export default {
       loading: false,
       projectName: '',
       unitCards: [],
+      activeUnitIndex: 0,
       deductChartList: [],
       bonusList: [],
       deductChart: null,
@@ -197,7 +202,7 @@ export default {
       unitRuleRows: [],
       // 扣分/加分规则明细弹窗
       ruleDialogVisible: false,
-      ruleModalType: 'deduct', // 'deduct' | 'bonus'
+      ruleModalType: 'deduct',
       ruleModalTitle: '',
       ruleModalSub: '',
       ruleModalRows: []
@@ -206,6 +211,14 @@ export default {
   computed: {
     bonusTotalPoints() {
       return (this.bonusList || []).reduce((acc, d) => acc + Number(d.total || 0), 0);
+    },
+    // 过滤掉项目综合评分卡，仅保留七类参建单位
+    sevenUnitCards() {
+      return (this.unitCards || []).filter((u) => !u.isCombo);
+    },
+    activeUnit() {
+      if (!this.sevenUnitCards.length) return null;
+      return this.sevenUnitCards[this.activeUnitIndex] || this.sevenUnitCards[0];
     }
   },
   watch: {
@@ -232,6 +245,9 @@ export default {
     }
   },
   methods: {
+    handleUnitSelect({ index }) {
+      this.activeUnitIndex = index;
+    },
     handleResize() {
       if (this.deductChart) this.deductChart.resize();
       if (this.bonusChart) this.bonusChart.resize();
@@ -248,6 +264,7 @@ export default {
         });
         this.projectName = res.projectName || '';
         this.unitCards = res.unitCards || [];
+        this.activeUnitIndex = 0;
         this.deductChartList = res.deductChartList || [];
         this.bonusList = res.bonusList || [];
 
@@ -284,7 +301,6 @@ export default {
       }
     },
 
-    // 规则名称智能折行（每行最多 6 字，避免连续数字被拆开）
     wrapRuleLabel(str, perLine = 6) {
       if (!str) return '';
       const out = [];
@@ -306,7 +322,6 @@ export default {
       return out.join('\n');
     },
 
-    // 渲染扣分 / 加分双柱对比图
     renderCompareChart(chartKey, refName, cfg) {
       const el = this.$refs[refName];
       const items = cfg.items || [];
@@ -353,8 +368,8 @@ export default {
           data: [cfg.leftLegend, cfg.rightLegend]
         },
         grid: {
-          left: 42,
-          right: 12,
+          left: 44,
+          right: 14,
           top: 22,
           bottom: 84
         },
@@ -375,7 +390,7 @@ export default {
           type: 'value',
           name: cfg.yName,
           nameLocation: 'middle',
-          nameGap: 28,
+          nameGap: 30,
           nameTextStyle: { color: '#6f7d76', fontSize: 10 },
           axisLine: { show: false },
           axisTick: { show: false },
@@ -386,7 +401,7 @@ export default {
           {
             name: cfg.leftLegend,
             type: 'bar',
-            barMaxWidth: 16,
+            barMaxWidth: 18,
             barGap: '20%',
             itemStyle: { color: '#4a7c5d', borderRadius: [3, 3, 0, 0] },
             label: {
@@ -401,7 +416,7 @@ export default {
           {
             name: cfg.rightLegend,
             type: 'bar',
-            barMaxWidth: 16,
+            barMaxWidth: 18,
             itemStyle: { color: '#d9a34a', borderRadius: [3, 3, 0, 0] },
             label: {
               show: true,
@@ -417,8 +432,7 @@ export default {
 
       this[chartKey].setOption(option, true);
     },
-
-    // 1. 点击单位卡片上的评分数值 -> 评分规则汇总（支持同维度纵向合并）
+    // 1. 查看选中单位评分规则汇总
     openUnitScoreModal(unit) {
       if (!unit || !unit.rules) return;
       const dimOrder = [];
@@ -475,14 +489,14 @@ export default {
 
     unitRuleSpanMethod({ row, columnIndex }) {
       if (row.isSum) {
-        if (columnIndex === 0) return new Array(1, 4);
-        if (columnIndex >= 1 && columnIndex <= 3) return new Array(0, 0);
-        return new Array(1, 1);
+        if (columnIndex === 0) return;
+        if (columnIndex >= 1 && columnIndex <= 3) return [0, 0];
+        return [1, 1];
       }
       if (columnIndex === 0 || columnIndex === 5) {
-        return row.rowSpan > 0 ? new Array(row.rowSpan, 1) : new Array(0, 0);
+        return row.rowSpan > 0 ? [row.rowSpan, 1] : [0, 0];
       }
-      return new Array(1, 1);
+      return;
     },
 
     // 2. 扣分规则情况「详情」
@@ -569,7 +583,6 @@ export default {
   }
 };
 </script>
-
 <style scoped>
 .project-eval-page {
   width: 100%;
@@ -578,56 +591,94 @@ export default {
   color: #3a3a3a;
   font-size: 14px;
 }
+
 .page-title {
   font-size: 20px;
   font-weight: bold;
   color: #1f4634;
   margin-bottom: 16px;
 }
-.layout {
-  display: flex;
+
+/* 三卡片网格：左上扣分、左下加分、右侧跨两行严格对齐 */
+.three-card-layout {
+  display: grid;
+  grid-template-columns: 440px minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  grid-template-areas:
+    "deduct unit"
+    "bonus  unit";
   gap: 16px;
   align-items: stretch;
 }
-.left-col {
-  flex: 0 0 350px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
+
+.area-deduct {
+  grid-area: deduct;
 }
-.radar-grid {
-  flex: 1 1 auto;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  min-width: 0;
+
+.area-bonus {
+  grid-area: bonus;
 }
+
+.area-unit {
+  grid-area: unit;
+}
+
 .card {
   background: #fff;
   border: 1px solid #dde5e0;
   border-radius: 6px;
   box-shadow: 0 1px 3px rgba(31, 70, 52, 0.06);
   padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
+
 .card-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 4px;
+  flex-shrink: 0;
 }
+
 .card-head h4 {
-  font-size: 14px;
+  font-size: 14.5px;
   color: #1f4634;
   font-weight: bold;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
+
+.warn-tag {
+  font-size: 11px;
+  font-weight: normal;
+  color: #a8501f;
+  background: #fdf3ed;
+  border: 1px solid #f4d6c4;
+  padding: 1px 7px;
+  border-radius: 3px;
+}
+
+.combo-tag {
+  font-size: 11px;
+  font-weight: normal;
+  color: #2d5a43;
+  background: #eef5f1;
+  border: 1px solid #cfe0d6;
+  padding: 1px 7px;
+  border-radius: 3px;
+}
+
 .note {
   font-size: 11px;
   color: #6f7d76;
   margin-bottom: 6px;
   line-height: 1.5;
+  flex-shrink: 0;
 }
+
 .btn-mini {
   font-size: 11.5px;
   color: #fff;
@@ -639,65 +690,51 @@ export default {
   letter-spacing: 0.5px;
   white-space: nowrap;
 }
+
 .btn-mini:hover {
   background: #1f4634;
 }
+
 .rule-echarts-box {
   width: 100%;
-  height: 245px;
+  flex: 1;
+  min-height: 245px;
 }
-.radar-card h4 {
-  text-align: center;
-  font-size: 14.5px;
-  color: #1f4634;
-  margin-bottom: 6px;
+
+.unit-radar-body {
+  flex: 1;
+  min-height: 0;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
 }
-.combo-score {
-  text-align: center;
-  font-size: 32px;
-  font-weight: bold;
-  color: #2d5a43;
-  line-height: 1.25;
-}
-.score-line {
-  text-align: center;
-  font-size: 12px;
-  color: #6f7d76;
-  margin-bottom: 2px;
-  line-height: 1.5;
-}
-.score-num {
-  color: #2d5a43;
-  font-size: 17px;
-  font-weight: bold;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.score-num:hover {
-  color: #d98e4a;
-}
+
 .dialog-header .d-title {
   font-size: 16px;
   font-weight: bold;
   color: #1f4634;
 }
+
 .dialog-header .d-sub {
   font-size: 12px;
   color: #6f7d76;
   margin-top: 4px;
 }
+
 .val-red {
   color: #a8501f;
   font-weight: bold;
 }
+
 .val-green {
   color: #1f7a46;
   font-weight: bold;
 }
+
 .dialog-footer {
   text-align: center;
 }
+
 .btn-close-modal {
   background: #2d5a43;
   color: #fff;
@@ -705,37 +742,35 @@ export default {
   padding: 6px 20px;
   letter-spacing: 2px;
 }
+
 .btn-close-modal:hover {
   background: #1f4634;
   color: #fff;
 }
+
 ::v-deep .cockpit-table th {
   background: #1f4634 !important;
   color: #ffffff !important;
   font-weight: normal;
 }
+
 ::v-deep .cockpit-table .sum-row td {
   background: #eef5f0 !important;
   font-weight: bold;
   color: #2d5a43;
 }
-@media (max-width: 1280px) {
-  .layout {
-    flex-direction: column;
-  }
-  .left-col {
-    flex: none;
-    width: 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-}
-@media (max-width: 900px) {
-  .left-col {
+
+@media (max-width: 1150px) {
+  .three-card-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    grid-template-areas:
+      "deduct"
+      "bonus"
+      "unit";
   }
-  .radar-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .unit-radar-body {
+    height: 380px;
   }
 }
 </style>
