@@ -311,34 +311,32 @@ const USAGE_COLORS = [
   '#8c6bb1',
   '#c0503d'
 ];
-// ==================== 资金流向图配置项 ====================
+// ==================== 资金流向图配置项（固定最大6级 · 动态坐标 · 纯竖向滚动） ====================
 const FLOW_CHART_CONFIG = {
-    // 1. 节点尺寸配置（nodeWidth 设为 null 时自适应宽度，设为数字如 145 则固定宽度）
-    nodeWidth: null,
-    nodeMinWidth: 122,
-    nodeMaxWidth: 162,
-    nodeHeight: 88,
-    nodeRadius: 22,
+    // 1. 最大层级固定为 6 级（1=项目, 2=标段, 3=施工/第三方, 4=专户, 5=农民工/材料商/分包, 6=分包材料商）
+    maxLevels: 6,
 
-    // 2. 节点内部字体与垂直偏移配置（相对于节点顶部 y）
-    titleFontSize: 11.5,
-    titleOffsetY_2Lines: 17,
-    titleOffsetY_3Lines: 15,
+    // 2. 各层级同父级兄弟节点最大真实展示数量（不含 "..." 本身；设为 null 表示该层不限制）
+    // 规则：若设为 3，则 <=3 个正常显示；>=4 个时保留前 3 个真实节点 + 1 个 "..." 节点
+    maxByLevel: {
+        1: null, // 第1级：项目根节点
+        2: 3,    // 第2级：标段（超过3个时显示3个 + 1个"..."）
+        3: 3,    // 第3级：施工单位/第三方（超过3个时显示3个 + 1个"..."）
+        4: null, // 第4级：专户
+        5: null, // 第5级：农民工/材料商/分包
+        6: null  // 第6级：材料商（分包）
+    },
 
-    lineFontSize: 10,
-    amountFontSize: 10.5,
-    lineStartOffsetY_2Lines: 39,
-    lineStartOffsetY_3Lines: 34,
-    lineGap_2Lines: 19,
-    lineGap_3Lines: 16.5,
+    // 3. 节点尺寸与行距配置（高度可自由配置，横向宽度与字号自动随容器宽度缩放）
+    nodeHeight: 76,          // 卡片高度（px，支持任意修改，垂直布局与滚动条自动适配）
+    rowGapY: 18,             // 同列相邻两张卡片之间的垂直留白间距（px）
+    nodeRadius: 20,          // 卡片圆角（px）
+    nodeWidthRatio: 0.62,    // 卡片宽度占单列宽度的比例（留出 38% 展示连线与金额）
+    nodeMinWidth: 92,        // 窄屏下卡片最小宽度（px）
+    nodeMaxWidth: 150,       // 宽屏下卡片最大宽度（px）
 
-    // 3. 二级节点溢出折叠配置
-    collapseTargetCol: 2, // 目标列索引（2 代表二级节点列，设为 null 则所有列生效）
-    maxVisibleNodes: 5, // 单列最大展示节点数（含最后一个 "..." 节点，设为 5 即展示 4 个真实节点 + 1 个 "..."）
-
-    // 4. 纵向滚动条配置
-    maxRowsWithoutScroll: 4, // 超过该行数时开启右侧纵向滚动条
-    visibleRowSpan: 3.6 // 单屏可视的行跨度
+    // 4. 竖向滚动条配置（单屏可视行数，超出自动开启右侧竖向滚动条，横向永不出现滚动条）
+    visibleRows: 3.2         // 单屏可视卡片行数（按 nodeHeight + rowGapY 自动换算高度）
 };
 
 export default {
@@ -477,108 +475,277 @@ export default {
         }
     },
     methods: {
-        // 辅助方法 A：处理同列节点超过上限时的折叠（生成 "..." 节点并重定向连线）
+                // 辅助方法 A：动态计算层级（1~6级）、同父级局部折叠、级联汇聚下游子节点并动态分配坐标
         buildCollapsedFlowData() {
             const cfg = FLOW_CHART_CONFIG;
-            const colGroups = {};
-            this.nodes.forEach((n) => {
-                if (!colGroups[n.col]) colGroups[n.col] = [];
-                colGroups[n.col].push(n);
+            const maxLevels = cfg.maxLevels || 6;
+            const maxByLevel = cfg.maxByLevel || {};
+            const rowStride = (cfg.nodeHeight || 76) + (cfg.rowGapY || 18);
+
+            const rawNodes = (this.nodes || []).map((n) => ({ ...n }));
+            const rawEdges = (this.edges || []).map((e) => ({ ...e }));
+
+            const nodeMap = {};
+            const childrenOf = {};
+            const parentOf = {};
+            rawNodes.forEach((n) => {
+                nodeMap[n.id] = n;
+                childrenOf[n.id] = [];
             });
-
-            const displayNodes = [];
-            const redirectMap = {};
-
-            Object.keys(colGroups).forEach((colKey) => {
-                const col = Number(colKey);
-                const group = [...colGroups[col]].sort((a, b) => a.row - b.row);
-                const shouldCollapse =
-                    (cfg.collapseTargetCol === null || cfg.collapseTargetCol === col) &&
-                    group.length > cfg.maxVisibleNodes;
-
-                if (!shouldCollapse) {
-                    displayNodes.push(...group);
-                } else {
-                    const keepCount = Math.max(1, cfg.maxVisibleNodes - 1);
-                    const kept = group.slice(0, keepCount);
-                    const omitted = group.slice(keepCount);
-                    const lastKept = kept[kept.length - 1];
-                    const ellipsisId = `__ellipsis_col_${col}`;
-
-                    displayNodes.push(...kept);
-                    displayNodes.push({
-                        id: ellipsisId,
-                        col,
-                        row: lastKept.row + 1,
-                        level: lastKept.level || 'l2',
-                        title: '...',
-                        lines: [`其余 ${omitted.length} 个节点`, '悬停查看全部明细'],
-                        dashed: true,
-                        isEllipsis: true,
-                        omittedNodes: omitted
-                    });
-
-                    omitted.forEach((o) => {
-                        redirectMap[o.id] = ellipsisId;
-                    });
+            rawEdges.forEach((e) => {
+                if (nodeMap[e.source] && nodeMap[e.target]) {
+                    childrenOf[e.source].push(e.target);
+                    parentOf[e.target] = e.source;
                 }
             });
 
-            const displayEdges = [];
-            const edgeSet = new Set();
-            (this.edges || []).forEach((e) => {
-                const realSource = redirectMap[e.source] || e.source;
-                const realTarget = redirectMap[e.target] || e.target;
-                if (realSource === realTarget) return;
-
-                const sig = `${realSource}->${realTarget}`;
-                if (edgeSet.has(sig)) return;
-                edgeSet.add(sig);
-
-                const isRedirected = Boolean(redirectMap[e.target] || redirectMap[e.source]);
-                displayEdges.push({
-                    ...e,
-                    source: realSource,
-                    target: realTarget,
-                    labelTop: isRedirected ? '合并流向' : e.labelTop,
-                    labelBottom: isRedirected ? '详见悬停明细' : e.labelBottom
+            // 1. 识别根节点并按拓扑深度分配层级 levelNum（1 ~ 6）
+            const roots = rawNodes.filter((n) => !parentOf[n.id]);
+            const rootNodes = roots.length ? roots : rawNodes.slice(0, 1);
+            const levelOf = {};
+            const queue = rootNodes.map((r) => ({ id: r.id, lv: 1 }));
+            while (queue.length) {
+                const { id, lv } = queue.shift();
+                if (levelOf[id] !== undefined) continue;
+                levelOf[id] = Math.min(maxLevels, lv);
+                (childrenOf[id] || []).forEach((cid) => {
+                    if (levelOf[cid] === undefined) {
+                        queue.push({ id: cid, lv: lv + 1 });
+                    }
                 });
+            }
+            // 兜底：若存在孤立节点，优先使用自带 col 或默认为 1
+            rawNodes.forEach((n) => {
+                if (levelOf[n.id] === undefined) {
+                    const fallback = typeof n.col === "number" ? (n.col === 0 ? 1 : n.col) : 1;
+                    levelOf[n.id] = Math.max(1, Math.min(maxLevels, fallback));
+                }
+                n._lv = levelOf[n.id];
             });
 
-            return { displayNodes, displayEdges };
+            // 排序辅助：保持原始 row / y 顺序
+            const sortByOrder = (ids) =>
+                ids.slice().sort((a, b) => {
+                    const na = nodeMap[a], nb = nodeMap[b];
+                    const va = typeof na.y === "number" ? na.y : Number(na.row || 0);
+                    const vb = typeof nb.y === "number" ? nb.y : Number(nb.row || 0);
+                    return va - vb;
+                });
+
+            // 递归按层级收集某批被折叠节点的所有子孙节点（用于生成级联 "..." 子节点）
+            const collectSubtreeByLevel = (ids, bucket) => {
+                ids.forEach((id) => {
+                    const kids = sortByOrder(childrenOf[id] || []);
+                    kids.forEach((kidId) => {
+                        const kn = nodeMap[kidId];
+                        if (!kn || kn._lv > maxLevels) return;
+                        (bucket[kn._lv] = bucket[kn._lv] || []).push(kn);
+                        collectSubtreeByLevel([kidId], bucket);
+                    });
+                });
+            };
+
+            const finalNodes = [];
+            const finalEdges = [];
+            const edgeMetaMap = {};
+            rawEdges.forEach((e) => {
+                edgeMetaMap[`${e.source}->${e.target}`] = e;
+            });
+
+            // 2. 自顶向下构建展示树（只缩略同父级兄弟，且每个 "..." 级联生成下游汇聚子节点）
+            const traverse = (nodeId) => {
+                const cur = nodeMap[nodeId];
+                if (!cur || cur._lv > maxLevels) return;
+
+                const childLv = cur._lv + 1;
+                if (childLv > maxLevels) {
+                    cur._displayChildren = [];
+                    return;
+                }
+
+                const rawKids = sortByOrder(childrenOf[nodeId] || []);
+                const limit = maxByLevel[childLv];
+                const needCollapse = typeof limit === "number" && limit > 0 && rawKids.length > limit;
+
+                if (!needCollapse) {
+                    cur._displayChildren = rawKids;
+                    rawKids.forEach((kidId) => {
+                        const origEdge = edgeMetaMap[`${nodeId}->${kidId}`] || {};
+                        finalEdges.push({
+                            source: nodeId,
+                            target: kidId,
+                            labelTop: origEdge.labelTop || "",
+                            labelBottom: origEdge.labelBottom || ""
+                        });
+                        traverse(kidId);
+                    });
+                } else {
+                    // 保留前 limit 个真实兄弟 + 1 个 "..." 节点
+                    const keptIds = rawKids.slice(0, limit);
+                    const omittedIds = rawKids.slice(limit);
+                    const omittedNodes = omittedIds.map((id) => nodeMap[id]);
+
+                    const ellipsisId = `__ellipsis_${nodeId}_lv_${childLv}__`;
+                    const ellipsisNode = {
+                        id: ellipsisId,
+                        _lv: childLv,
+                        level: omittedNodes[0].level || `l${childLv - 1}`,
+                        title: "...",
+                        lines: [`其余 ${omittedNodes.length} 个单位`, "悬停查看汇总明细"],
+                        dashed: true,
+                        isEllipsis: true,
+                        omittedNodes,
+                        _displayChildren: []
+                    };
+                    finalNodes.push(ellipsisNode);
+                    finalEdges.push({
+                        source: nodeId,
+                        target: ellipsisId,
+                        labelTop: "合并流向",
+                        labelBottom: `共 ${omittedNodes.length} 项`
+                    });
+
+                    // 收集被折叠兄弟的所有下游子孙，按层级依次各汇聚为 1 个 "..." 子节点
+                    const descByLv = {};
+                    collectSubtreeByLevel(omittedIds, descByLv);
+                    const subLevels = Object.keys(descByLv)
+                        .map(Number)
+                        .filter((lv) => lv <= maxLevels)
+                        .sort((a, b) => a - b);
+
+                    let prevNode = ellipsisNode;
+                    subLevels.forEach((sLv) => {
+                        const subList = descByLv[sLv];
+                        const subId = `__ellipsis_${nodeId}_lv_${sLv}__`;
+                        const subEllipsisNode = {
+                            id: subId,
+                            _lv: sLv,
+                            level: subList[0].level || `l${sLv - 1}`,
+                            title: "...",
+                            lines: [`汇聚 ${subList.length} 个子节点`, "悬停查看明细"],
+                            dashed: true,
+                            isEllipsis: true,
+                            omittedNodes: subList,
+                            _displayChildren: []
+                        };
+                        finalNodes.push(subEllipsisNode);
+                        prevNode._displayChildren = [subId];
+                        finalEdges.push({
+                            source: prevNode.id,
+                            target: subId,
+                            labelTop: "汇聚流向",
+                            labelBottom: `共 ${subList.length} 项`
+                        });
+                        prevNode = subEllipsisNode;
+                    });
+
+                    cur._displayChildren = [...keptIds, ellipsisId];
+                    keptIds.forEach((kidId) => {
+                        const origEdge = edgeMetaMap[`${nodeId}->${kidId}`] || {};
+                        finalEdges.push({
+                            source: nodeId,
+                            target: kidId,
+                            labelTop: origEdge.labelTop || "",
+                            labelBottom: origEdge.labelBottom || ""
+                        });
+                        traverse(kidId);
+                    });
+                }
+            };
+
+            rootNodes.forEach((r) => {
+                finalNodes.push(r);
+                traverse(r.id);
+            });
+            // 补入所有保留下来的真实非根节点
+            const addedSet = new Set(finalNodes.map((n) => n.id));
+            Object.keys(nodeMap).forEach((id) => {
+                if (!addedSet.has(id) && finalEdges.some((e) => e.target === id)) {
+                    finalNodes.push(nodeMap[id]);
+                    addedSet.add(id);
+                }
+            });
+
+            const allMap = {};
+            finalNodes.forEach((n) => {
+                allMap[n.id] = n;
+            });
+
+            // 3. 自底向上（Post-order）动态计算每张卡片的垂直中心坐标 _y（父节点居中对齐子节点）
+            let leafCursor = 0;
+            const visited = new Set();
+            const assignY = (id) => {
+                const node = allMap[id];
+                if (!node || visited.has(id)) return node ? node._y : 0;
+                visited.add(id);
+
+                const kids = (node._displayChildren || []).filter((cid) => allMap[cid]);
+                if (!kids.length) {
+                    node._y = leafCursor * rowStride + rowStride / 2;
+                    leafCursor += 1;
+                } else {
+                    const ys = kids.map((cid) => assignY(cid));
+                    node._y = (Math.min(...ys) + Math.max(...ys)) / 2;
+                }
+                return node._y;
+            };
+
+            rootNodes.forEach((r) => assignY(r.id));
+
+            // 4. 补齐最长 6 级列宽基准，返回最终节点与连线
+            const actualMaxLv = finalNodes.reduce((m, n) => Math.max(m, n._lv), 1);
+            const totalHeight = Math.max(rowStride, leafCursor * rowStride);
+
+            return {
+                displayNodes: finalNodes,
+                displayEdges: finalEdges,
+                actualMaxLv,
+                totalHeight
+            };
         },
 
-        // 辅助方法 B：生成 Tooltip 内容（支持展示 "..." 省略的节点清单）
+        // 辅助方法 B：Tooltip 内容格式化
         formatFlowTooltip(params) {
             const raw = params.data && params.data.raw;
-            if (!raw || raw.source) return '';
+            if (!raw || raw.source) return "";
 
             if (raw.isEllipsis && Array.isArray(raw.omittedNodes)) {
-                const itemsHtml = raw.omittedNodes
+                const MAX_SHOW = 6;
+                const showList = raw.omittedNodes.slice(0, MAX_SHOW);
+                const remain = raw.omittedNodes.length - showList.length;
+
+                const itemsHtml = showList
                     .map((item) => {
-                        const info = (item.lines || []).join(' ｜ ');
+                        const info = (item.lines || []).join(" ｜ ");
                         return `<div style="padding:3px 0;border-bottom:1px dashed rgba(255,255,255,0.18);">
                             <span style="color:#ffd98a;font-weight:bold;">${item.title}</span>
-                            ${info ? `<span style="color:#e5e7eb;margin-left:6px;font-size:11px;">${info}</span>` : ''}
+                            ${info ? `<span style="color:#e5e7eb;margin-left:6px;font-size:11px;">${info}</span>` : ""}
                         </div>`;
                     })
-                    .join('');
+                    .join("");
+
+                const moreHtml =
+                    remain > 0
+                        ? `<div style="padding-top:4px;color:rgba(255,255,255,0.75);font-size:11px;">...其余 ${remain} 个节点已省略</div>`
+                        : "";
+
                 return [
-                    `<div style="font-weight:bold;margin-bottom:5px;color:#ffd98a;">被省略节点明细（共 ${raw.omittedNodes.length} 个）</div>`,
-                    `<div style="max-height:220px;overflow-y:auto;">${itemsHtml}</div>`
-                ].join('');
+                    `<div style="font-weight:bold;margin-bottom:5px;color:#ffd98a;">已合并节点明细（共 ${raw.omittedNodes.length} 个）</div>`,
+                    `<div>${itemsHtml}${moreHtml}</div>`
+                ].join("");
             }
 
             const hint =
                 raw.warnKey || raw.detailKey
                     ? '<div style="color:#ffd98a;margin-top:4px;">点击查看明细 / 预警详情</div>'
-                    : '';
+                    : "";
             return [
                 `<div style="font-weight:bold;margin-bottom:3px;">${raw.title}</div>`,
-                ...raw.lines.map((l) => `<div>${l}</div>`),
+                ...(raw.lines || []).map((l) => `<div>${l}</div>`),
                 hint
-            ].join('');
+            ].join("");
         },
+
         getUsageColor(idx) {
             return USAGE_COLORS[idx % USAGE_COLORS.length];
         },
@@ -619,8 +786,7 @@ export default {
             }
         },
 
-        // 1. ECharts 资金流向树状图（支持点击「详情›」徽章或节点下钻）
-                // 1. ECharts 资金流向树状图
+                // 1. ECharts 资金流向树状图（固定最大6级 · 横向自适应宽与字号 · 仅右侧竖向滚动条）
         renderFlowChart() {
             if (!this.nodes || !this.nodes.length || !this.$refs.flowChartEl) {
                 if (this.flowChart) {
@@ -632,11 +798,11 @@ export default {
 
             if (!this.flowChart) {
                 this.flowChart = echarts.init(this.$refs.flowChartEl);
-                this.flowChart.on('click', (params) => {
+                this.flowChart.on("click", (params) => {
                     const d = params.data && params.data.raw;
                     if (!d || d.isEllipsis) return;
                     const targetName = params.event && params.event.target && params.event.target.name;
-                    if (targetName === 'detailBadge' && d.detailKey) {
+                    if (targetName === "detailBadge" && d.detailKey) {
                         this.openNodeDetail(d.detailKey);
                         return;
                     }
@@ -649,251 +815,337 @@ export default {
             }
 
             const cfg = FLOW_CHART_CONFIG;
-            const { displayNodes, displayEdges } = this.buildCollapsedFlowData();
+            const { displayNodes, displayEdges, actualMaxLv, totalHeight } = this.buildCollapsedFlowData();
 
-            const maxRow = displayNodes.reduce((max, n) => Math.max(max, Number(n.row || 0)), 0);
-            const needScroll = maxRow + 1 > cfg.maxRowsWithoutScroll;
-
-            const LEVEL_STYLE = {
-                root: { fill: '#2d5a43', stroke: '#1f4634', sw: 1.4, title: '#ffffff', sub: 'rgba(255,255,255,0.85)', amt: '#ffd98a' },
-                l1: { fill: '#d7ecdf', stroke: '#8fbfa3', sw: 1.3, title: '#1f4634', sub: '#5f7d6c', amt: '#1f7a46' },
-                l2: { fill: '#e6f3ea', stroke: '#8fbfa3', sw: 1.3, title: '#1f4634', sub: '#5f7d6c', amt: '#1f7a46' },
-                l3: { fill: '#eaf5ee', stroke: '#a3c8b2', sw: 1.2, title: '#1f4634', sub: '#5f7d6c', amt: '#1f7a46' },
-                l4: { fill: '#f3faf5', stroke: '#b7d4c2', sw: 1.2, title: '#1f4634', sub: '#6f7d76', amt: '#1f7a46' },
-                l5: { fill: '#f3faf5', stroke: '#b7d4c2', sw: 1.2, title: '#1f4634', sub: '#6f7d76', amt: '#1f7a46' }
-            };
+            const rowStride = (cfg.nodeHeight || 76) + (cfg.rowGapY || 18);
+            const viewHeight = (cfg.visibleRows || 3.2) * rowStride;
+            const needScroll = totalHeight > viewHeight + 4;
+            const maxColLv = Math.max(actualMaxLv, cfg.maxLevels || 6);
 
             const nodeMap = {};
             displayNodes.forEach((n) => {
                 nodeMap[n.id] = n;
             });
 
-            const getBoxW = (api) => {
-                if (typeof cfg.nodeWidth === 'number') return cfg.nodeWidth;
+            // 根据单列槽位宽动态缩放卡片宽度与内部字号
+            const getBoxMetrics = (api) => {
                 const slotW = api.size([1, 0])[0];
-                return Math.max(cfg.nodeMinWidth, Math.min(cfg.nodeMaxWidth, slotW * 0.66));
+                const boxW = Math.max(
+                    cfg.nodeMinWidth,
+                    Math.min(cfg.nodeMaxWidth, slotW * (cfg.nodeWidthRatio || 0.62))
+                );
+                const scale = Math.max(0.76, Math.min(1, boxW / 138));
+                return { boxW, scale };
             };
 
-            const edgeSeriesData = displayEdges.map((e, idx) => ({ value: [idx, 0], raw: e }));
-            const nodeSeriesData = displayNodes.map((n) => ({ value: [n.col, n.row], raw: n }));
-
             const option = {
-                animationDuration: 350,
+                animationDuration: 300,
                 tooltip: {
-                    trigger: 'item',
+                    trigger: "item",
                     confine: true,
-                    backgroundColor: 'rgba(31, 70, 52, 0.96)',
-                    borderColor: '#1f4634',
-                    textStyle: { color: '#fff', fontSize: 12 },
+                    backgroundColor: "rgba(31, 70, 52, 0.96)",
+                    borderColor: "#1f4634",
+                    textStyle: { color: "#fff", fontSize: 12 },
                     formatter: this.formatFlowTooltip
                 },
-                grid: { left: 16, right: needScroll ? 28 : 16, top: 14, bottom: 28 },
-                xAxis: { type: 'value', min: -0.45, max: 5.55, show: false },
-                yAxis: { type: 'value', min: -0.5, max: Math.max(3.6, maxRow + 0.6), inverse: true, show: false },
+                grid: { left: 10, right: needScroll ? 24 : 10, top: 8, bottom: 26 },
+                // X 轴固定按 1 ~ 6 级自适应铺满整幅容器宽度（绝不出现横向滚动条）
+                xAxis: { type: "value", min: 0.58, max: maxColLv + 0.42, show: false },
+                // Y 轴采用动态子树总高度，超出 visibleRows 时开启右侧竖向滚动条
+                yAxis: {
+                    type: "value",
+                    min: 0,
+                    max: Math.max(viewHeight, totalHeight),
+                    inverse: true,
+                    show: false
+                },
                 dataZoom: needScroll
                     ? [
                         {
-                            type: 'slider',
+                            type: "slider",
                             yAxisIndex: 0,
-                            right: 6,
-                            top: 16,
-                            bottom: 32,
+                            right: 4,
+                            top: 10,
+                            bottom: 26,
                             width: 10,
-                            startValue: -0.5,
-                            endValue: cfg.visibleRowSpan,
+                            startValue: 0,
+                            endValue: viewHeight,
                             zoomLock: true,
                             showDetail: false,
                             brushSelect: false,
-                            filterMode: 'none',
-                            borderColor: '#dde5e0',
-                            fillerColor: 'rgba(45, 90, 67, 0.35)'
+                            filterMode: "none",
+                            borderColor: "#dde5e0",
+                            fillerColor: "rgba(45, 90, 67, 0.35)"
                         },
                         {
-                            type: 'inside',
+                            type: "inside",
                             yAxisIndex: 0,
                             zoomOnMouseWheel: false,
                             moveOnMouseWheel: true,
-                            filterMode: 'none'
+                            filterMode: "none"
                         }
                     ]
                     : [],
                 graphic: [
                     {
-                        type: 'text',
-                        left: 18,
-                        bottom: 6,
+                        type: "text",
+                        left: 14,
+                        bottom: 5,
                         style: {
-                            text: '已拨付 ＝ 建设单位支付给施工单位（总包）＝ 726.26 万元；累计支付 ＝ 施工单位向下游支付 ＝ 1017.13 万元；两者差额 290.87 万元为施工单位垫款。',
-                            fill: '#6f7d76',
-                            font: '11px "Microsoft YaHei", sans-serif'
+                            text: "已拨付 ＝ 建设单位支付给施工单位（总包）＝ 726.26 万元；累计支付 ＝ 施工单位向下游支付 ＝ 1017.13 万元；两者差额 290.87 万元为施工单位垫款。",
+                            fill: "#6f7d76",
+                            font: '10.5px "Microsoft YaHei", sans-serif'
                         }
                     }
                 ],
                 series: [
-                    // 系列 0：连线与流向金额标注
-                    {
-                        type: 'custom',
-                        coordinateSystem: 'cartesian2d',
-                        silent: true,
-                        clip: true,
-                        z: 1,
-                        renderItem: (params, api) => {
-                            const e = edgeSeriesData[params.dataIndex].raw;
-                            const src = nodeMap[e.source];
-                            const tgt = nodeMap[e.target];
-                            if (!src || !tgt) return null;
-
-                            const p1 = api.coord([src.col, src.row]);
-                            const p2 = api.coord([tgt.col, tgt.row]);
-                            const boxW = getBoxW(api);
-
-                            const x1 = p1[0] + boxW / 2;
-                            const y1 = p1[1];
-                            const x2 = p2[0] - boxW / 2 - 2;
-                            const y2 = p2[1];
-                            const mx = (x1 + x2) / 2;
-                            const my = (y1 + y2) / 2;
-
-                            return {
-                                type: 'group',
-                                children: [
-                                    {
-                                        type: 'bezierCurve',
-                                        shape: { x1, y1, x2: x2 - 4, y2, cpx1: x1 + 38, cpy1: y1, cpx2: x2 - 38, cpy2: y2 },
-                                        style: { stroke: '#a9cbb8', lineWidth: 2, fill: 'none' }
-                                    },
-                                    {
-                                        type: 'polygon',
-                                        shape: { points: [[x2, y2], [x2 - 7, y2 - 4], [x2 - 7, y2 + 4]] },
-                                        style: { fill: '#a8c3b4' }
-                                    },
-                                    {
-                                        type: 'text',
-                                        style: { text: e.labelTop, x: mx, y: my - 15, textAlign: 'center', fill: '#8a9a90', font: '10px "Microsoft YaHei", sans-serif' }
-                                    },
-                                    {
-                                        type: 'text',
-                                        style: { text: e.labelBottom, x: mx, y: my - 2, textAlign: 'center', fill: '#1f7a46', font: 'bold 10.5px "Microsoft YaHei", sans-serif' }
-                                    }
-                                ]
-                            };
-                        },
-                        data: edgeSeriesData
-                    },
-                    // 系列 1：节点卡片与角标
-                    {
-                        type: 'custom',
-                        coordinateSystem: 'cartesian2d',
-                        clip: true,
-                        z: 2,
-                        renderItem: (params, api) => {
-                            const n = nodeSeriesData[params.dataIndex].raw;
-                            const center = api.coord([n.col, n.row]);
-                            const boxW = getBoxW(api);
-                            const boxH = cfg.nodeHeight;
-                            const x = center[0] - boxW / 2;
-                            const y = center[1] - boxH / 2;
-                            const sty = LEVEL_STYLE[n.level] || LEVEL_STYLE.l2;
-                            const isAlert = Boolean(n.isAlert);
-
-                            const rows = n.lines || [];
-                            const isThree = rows.length >= 3;
-                            const titleOffsetY = isThree ? cfg.titleOffsetY_3Lines : cfg.titleOffsetY_2Lines;
-                            const startOffsetY = isThree ? cfg.lineStartOffsetY_3Lines : cfg.lineStartOffsetY_2Lines;
-                            const gap = isThree ? cfg.lineGap_3Lines : cfg.lineGap_2Lines;
-                            const titleX = center[0] - (n.detailKey ? 12 : 0);
-
-                            const children = [
-                                {
-                                    type: 'rect',
-                                    shape: { x, y, width: boxW, height: boxH, r: cfg.nodeRadius },
-                                    style: {
-                                        fill: n.isEllipsis ? '#f7faf8' : isAlert ? '#fdf0ec' : sty.fill,
-                                        stroke: isAlert ? '#a8501f' : sty.stroke,
-                                        lineWidth: isAlert ? 2 : sty.sw,
-                                        lineDash: n.dashed ? [5, 4] : null,
-                                        shadowBlur: 4,
-                                        shadowOffsetY: 1.5,
-                                        shadowColor: 'rgba(31, 70, 52, 0.1)'
-                                    },
-                                    emphasis: { style: { lineWidth: 2.5 } }
-                                },
-                                {
-                                    type: 'text',
-                                    style: {
-                                        text: n.title,
-                                        x: titleX,
-                                        y: y + titleOffsetY,
-                                        textAlign: 'center',
-                                        fill: sty.title,
-                                        font: `bold ${n.isEllipsis ? cfg.titleFontSize + 3 : cfg.titleFontSize}px "Microsoft YaHei", sans-serif`
-                                    }
-                                }
-                            ];
-
-                            rows.forEach((txt, rIdx) => {
-                                const isLast = rIdx === rows.length - 1;
-                                children.push({
-                                    type: 'text',
-                                    style: {
-                                        text: txt,
-                                        x: center[0],
-                                        y: y + startOffsetY + rIdx * gap,
-                                        textAlign: 'center',
-                                        fill: isLast && !n.isEllipsis ? sty.amt : sty.sub,
-                                        font:
-                                            isLast && !n.isEllipsis
-                                                ? `bold ${cfg.amountFontSize}px "Microsoft YaHei", sans-serif`
-                                                : `${cfg.lineFontSize}px "Microsoft YaHei", sans-serif`
-                                    }
-                                });
-                            });
-
-                            // 右上角「详情›」徽章
-                            if (n.detailKey) {
-                                const bw = 34;
-                                const bh = 15;
-                                const bx = x + boxW - bw - 6;
-                                const by = y + 4;
-                                children.push(
-                                    {
-                                        type: 'rect',
-                                        name: 'detailBadge',
-                                        shape: { x: bx, y: by, width: bw, height: bh, r: 7.5 },
-                                        style: { fill: '#2d5a43', stroke: '#ffffff', lineWidth: 0.8 }
-                                    },
-                                    {
-                                        type: 'text',
-                                        name: 'detailBadge',
-                                        style: { text: '详情›', x: bx + bw / 2, y: by + 11, textAlign: 'center', fill: '#ffffff', font: 'bold 9px "Microsoft YaHei", sans-serif' }
-                                    }
-                                );
-                            }
-
-                            // 外挂红色预警数字角标
-                            if (n.warnCount) {
-                                const cxBadge = x + boxW + 5;
-                                const cyBadge = y + 4;
-                                children.push(
-                                    {
-                                        type: 'circle',
-                                        shape: { cx: cxBadge, cy: cyBadge, r: 10.5 },
-                                        style: { fill: '#c0503d', stroke: '#ffffff', lineWidth: 1.5 }
-                                    },
-                                    {
-                                        type: 'text',
-                                        style: { text: String(n.warnCount), x: cxBadge, y: cyBadge + 3.5, textAlign: 'center', fill: '#ffffff', font: 'bold 10px "Microsoft YaHei", sans-serif' }
-                                    }
-                                );
-                            }
-                            return { type: 'group', children };
-                        },
-                        data: nodeSeriesData
-                    }
+                    this.buildFlowEdgeSeries(displayEdges, nodeMap, getBoxMetrics),
+                    this.buildFlowNodeSeries(displayNodes, getBoxMetrics)
                 ]
             };
             this.flowChart.setOption(option, true);
         },
+
+        // 辅助方法 C：构建连线系列（坐标绑定 _lv 与动态 _y）
+        buildFlowEdgeSeries(displayEdges, nodeMap, getBoxMetrics) {
+            const edgeSeriesData = displayEdges.map((e, idx) => ({ value: [idx, 0], raw: e }));
+            return {
+                type: "custom",
+                coordinateSystem: "cartesian2d",
+                silent: true,
+                clip: true,
+                z: 1,
+                renderItem: (params, api) => {
+                    const e = edgeSeriesData[params.dataIndex].raw;
+                    const src = nodeMap[e.source];
+                    const tgt = nodeMap[e.target];
+                    if (!src || !tgt) return null;
+
+                    const p1 = api.coord([src._lv, src._y]);
+                    const p2 = api.coord([tgt._lv, tgt._y]);
+                    const { boxW, scale } = getBoxMetrics(api);
+
+                    const x1 = p1[0] + boxW / 2;
+                    const y1 = p1[1];
+                    const x2 = p2[0] - boxW / 2 - 2;
+                    const y2 = p2[1];
+                    const mx = (x1 + x2) / 2;
+                    const my = (y1 + y2) / 2;
+                    const cpOffset = Math.max(16, (x2 - x1) * 0.42);
+                    const edgeFs = Math.max(8, Number((9.2 * scale).toFixed(1)));
+
+                    return {
+                        type: "group",
+                        children: [
+                            {
+                                type: "bezierCurve",
+                                shape: { x1, y1, x2: x2 - 4, y2, cpx1: x1 + cpOffset, cpy1: y1, cpx2: x2 - cpOffset, cpy2: y2 },
+                                style: { stroke: "#a9cbb8", lineWidth: 1.8, fill: "none" }
+                            },
+                            {
+                                type: "polygon",
+                                shape: { points: [[x2, y2], [x2 - 6, y2 - 3.5], [x2 - 6, y2 + 3.5]] },
+                                style: { fill: "#a8c3b4" }
+                            },
+                            {
+                                type: "text",
+                                style: {
+                                    text: e.labelTop,
+                                    x: mx,
+                                    y: my - 12 * scale,
+                                    textAlign: "center",
+                                    fill: "#8a9a90",
+                                    font: `${edgeFs}px "Microsoft YaHei", sans-serif`
+                                }
+                            },
+                            {
+                                type: "text",
+                                style: {
+                                    text: e.labelBottom,
+                                    x: mx,
+                                    y: my - 1,
+                                    textAlign: "center",
+                                    fill: "#1f7a46",
+                                    font: `bold ${edgeFs}px "Microsoft YaHei", sans-serif`
+                                }
+                            }
+                        ]
+                    };
+                },
+                data: edgeSeriesData
+            };
+        },
+
+            // 构建单张卡片内部的文字行与角标元素
+    buildNodeInnerChildren(n, center, x, y, boxW, boxH, scale, sty) {
+      const cx = center[0];
+      const rows = Array.isArray(n.lines) ? n.lines : [];
+      const totalLines = 1 + rows.length;
+      const padY = 8;
+      const lineStep = (boxH - padY * 2) / totalLines;
+
+      const titleFs = Number(((n.isEllipsis ? 14 : 11) * scale).toFixed(1));
+      const lineFs = Math.max(8, Number((9.4 * scale).toFixed(1)));
+      const amtFs = Math.max(8.5, Number((10 * scale).toFixed(1)));
+
+      const badgeW = Math.round(30 * scale);
+      const titleX = cx - (n.detailKey ? badgeW * 0.36 : 0);
+      const maxTitleChars = Math.max(4, Math.floor((boxW - (n.detailKey ? badgeW + 10 : 12)) / titleFs));
+      const rawTitle = String(n.title || '');
+      const displayTitle =
+        !n.isEllipsis && rawTitle.length > maxTitleChars
+          ? rawTitle.slice(0, maxTitleChars) + '…'
+          : rawTitle;
+
+      const children = [
+        {
+          type: 'text',
+          style: {
+            text: displayTitle,
+            x: titleX,
+            y: y + padY + lineStep * 0.55,
+            textAlign: 'center',
+            fill: sty.title,
+            font: `bold ${titleFs}px "Microsoft YaHei", sans-serif`
+          }
+        }
+      ];
+
+      rows.forEach((txt, rIdx) => {
+        const isLast = rIdx === rows.length - 1;
+        children.push({
+          type: 'text',
+          style: {
+            text: txt,
+            x: cx,
+            y: y + padY + lineStep * (rIdx + 1.55),
+            textAlign: 'center',
+            fill: isLast && !n.isEllipsis ? sty.amt : sty.sub,
+            font:
+              isLast && !n.isEllipsis
+                ? `bold ${amtFs}px "Microsoft YaHei", sans-serif`
+                : `${lineFs}px "Microsoft YaHei", sans-serif`
+          }
+        });
+      });
+
+      if (n.detailKey) {
+        const bh = 14;
+        const bx = x + boxW - badgeW - 5;
+        const by = y + 4;
+        const badgeFs = Math.max(8, Number((8.5 * scale).toFixed(1)));
+        children.push(
+          {
+            type: 'rect',
+            name: 'detailBadge',
+            shape: { x: bx, y: by, width: badgeW, height: bh, r: 7 },
+            style: { fill: '#2d5a43', stroke: '#ffffff', lineWidth: 0.8 }
+          },
+          {
+            type: 'text',
+            name: 'detailBadge',
+            style: {
+              text: '详情›',
+              x: bx + badgeW / 2,
+              y: by + 10.5,
+              textAlign: 'center',
+              fill: '#ffffff',
+              font: `bold ${badgeFs}px "Microsoft YaHei", sans-serif`
+            }
+          }
+        );
+      }
+
+      if (n.warnCount) {
+        const cxBadge = x + boxW + 4;
+        const cyBadge = y + 4;
+        children.push(
+          {
+            type: 'circle',
+            shape: { cx: cxBadge, cy: cyBadge, r: 9.5 },
+            style: { fill: '#c0503d', stroke: '#ffffff', lineWidth: 1.5 }
+          },
+          {
+            type: 'text',
+            style: {
+              text: String(n.warnCount),
+              x: cxBadge,
+              y: cyBadge + 3.2,
+              textAlign: 'center',
+              fill: '#ffffff',
+              font: 'bold 9.5px "Microsoft YaHei", sans-serif'
+            }
+          }
+        );
+      }
+
+      return children;
+    },
+
+        // 构建单张节点卡片的完整图形组
+    createFlowNodeGraphic(n, center, boxW, scale) {
+      const cfg = FLOW_CHART_CONFIG;
+      const LEVEL_STYLE = {
+        root: { fill: '#2d5a43', stroke: '#1f4634', sw: 1.4, title: '#ffffff', sub: 'rgba(255,255,255,0.85)', amt: '#ffd98a' },
+        l1: { fill: '#d7ecdf', stroke: '#8fbfa3', sw: 1.3, title: '#1f4634', sub: '#5f7d6c', amt: '#1f7a46' },
+        l2: { fill: '#e6f3ea', stroke: '#8fbfa3', sw: 1.3, title: '#1f4634', sub: '#5f7d6c', amt: '#1f7a46' },
+        l3: { fill: '#eaf5ee', stroke: '#a3c8b2', sw: 1.2, title: '#1f4634', sub: '#5f7d6c', amt: '#1f7a46' },
+        l4: { fill: '#f3faf5', stroke: '#b7d4c2', sw: 1.2, title: '#1f4634', sub: '#6f7d76', amt: '#1f7a46' },
+        l5: { fill: '#f3faf5', stroke: '#b7d4c2', sw: 1.2, title: '#1f4634', sub: '#6f7d76', amt: '#1f7a46' }
+      };
+
+      const boxH = cfg.nodeHeight || 76;
+      const x = center[0] - boxW / 2;
+      const y = center[1] - boxH / 2;
+      const fallbackKey = `l${Math.min(5, Math.max(1, (n._lv || 2) - 1))}`;
+      const sty = LEVEL_STYLE[n.level] || LEVEL_STYLE[fallbackKey] || LEVEL_STYLE.l2;
+      const isAlert = Boolean(n.isAlert);
+
+      const rectShape = {
+        type: 'rect',
+        shape: { x, y, width: boxW, height: boxH, r: cfg.nodeRadius },
+        style: {
+          fill: n.isEllipsis ? '#f7faf8' : isAlert ? '#fdf0ec' : sty.fill,
+          stroke: isAlert ? '#a8501f' : sty.stroke,
+          lineWidth: isAlert ? 2 : sty.sw,
+          lineDash: n.dashed ? [5, 4] : null,
+          shadowBlur: 4,
+          shadowOffsetY: 1.5,
+          shadowColor: 'rgba(31, 70, 52, 0.1)'
+        },
+        emphasis: { style: { lineWidth: 2.5 } }
+      };
+
+      const innerChildren = this.buildNodeInnerChildren(n, center, x, y, boxW, boxH, scale, sty);
+      return {
+        type: 'group',
+        children: [rectShape, ...innerChildren]
+      };
+    },
+    // 构建节点卡片系列
+    buildFlowNodeSeries(displayNodes, getBoxMetrics) {
+      const nodeSeriesData = displayNodes.map((n) => ({
+        value: [n._lv, n._y],
+        raw: n
+      }));
+
+      return {
+        type: 'custom',
+        coordinateSystem: 'cartesian2d',
+        clip: true,
+        z: 2,
+        renderItem: (params, api) => {
+          const item = nodeSeriesData[params.dataIndex];
+          if (!item || !item.raw) return null;
+          const n = item.raw;
+          const center = api.coord([n._lv, n._y]);
+          const { boxW, scale } = getBoxMetrics(api);
+          return this.createFlowNodeGraphic(n, center, boxW, scale);
+        },
+        data: nodeSeriesData
+      };
+    },
+
 
         // 2. ECharts 月度支付趋势双柱图
         renderTrendChart() {

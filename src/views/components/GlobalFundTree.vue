@@ -713,7 +713,7 @@ export default {
       return { nodes, edges, W, H };
     },
 
-render(d) {
+    render(d) {
       if (!this.graph || !d) return;
       const g = this.buildData(d);
       if (Number(d.c)) TREE_MAX_C = Number(d.c);
