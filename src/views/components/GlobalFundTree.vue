@@ -19,17 +19,16 @@ import BigNumber from "bignumber.js";
 const TREE_CONFIG = {
   enableDrag: true, // 是否允许拖拽移动画布
   enableZoom: true, // 是否允许滚轮放大/缩小画布
-  maxBuCount: 16,   // 三级节点（建设单位 bu）最大展示数量，超出后第 maxBuCount 个显示为 "..."
+  maxBuCount: 3,    // 单个二级中心下三级节点（bu）最大展示数量（包含 "..." 节点本身）
   nodeGapX: 14,     // 同层相邻节点之间的最小横向间距（px）
   levelGapY: 76,    // 上下相邻层级之间的连线高度间距（px）
   nodePaddingY: 8,  // 节点内部文字上下留白（px）
 
-  // 各层级节点宽(w)高(h)配置（支持任意修改，文字行距与连线位置会自动适配）
   nodeSize: {
     hq: { w: 216, h: 64 },     // 一级：总部
     center: { w: 158, h: 79 }, // 二级：联勤保障中心
     bu: { w: 114, h: 94 },     // 三级：建设单位（以及省略号 "..." 节点）
-    psum: { w: 114, h: 79 }    // 四级：项目汇总
+    psum: { w: 114, h: 79 }    // 四级：项目汇总（以及省略号下方的汇聚节点）
   }
 };
 
@@ -95,7 +94,10 @@ function hoverEdge(e, isPath) {
   }
 }
 
-const fmtY = (w) => formatNumberFixed(BigNumber(w).div(10000), 2) + "亿";
+const fmtY = (w) => {
+  const val = Number(w);
+  return formatNumberFixed(BigNumber(Number.isFinite(val) ? val : 0).div(10000), 2) + "亿";
+};
 
 // 非链路节点 dim 时叠加的白色蒙版透明度（0~1：越接近 0 越透明，越接近 1 白纱效果越浓）
 const MASK_OPACITY = 0.8;
@@ -116,6 +118,9 @@ export default {
           this.render(d);
         }
       }
+    },
+    height() {
+      this.resize();
     }
   },
   mounted() {
@@ -162,7 +167,7 @@ export default {
       this.render(this.data);
     },
 
-    // 节点悬浮 tooltip（支持普通节点与三级节点折叠后的 "..." 汇总明细）
+    // 节点悬浮 tooltip（支持普通节点、同父级折叠后的 "..." 节点及其汇聚的四级节点）
     registerTooltip() {
       const tip = this.$refs.tip;
       if (!tip) return;
@@ -170,34 +175,51 @@ export default {
       const content = (m) => {
         const b = (v) => fmtY(v || 0);
 
-        // 若为三级节点折叠后的 "..." 节点，展示全部被省略的建设单位明细
-        if (m.isEllipsis && Array.isArray(m.omittedList)) {
-          const listHtml = m.omittedList
+        // 1. 三级节点折叠后的 "..." 节点明细（仅同父级兄弟）
+        if (m.isEllipsis && m.level === "bu" && Array.isArray(m.omittedList)) {
+          const MAX_SHOW = 6;
+          const showList = m.omittedList.slice(0, MAX_SHOW);
+          const remainCount = m.omittedList.length - showList.length;
+
+          const listHtml = showList
             .map((item) => {
               const rateStr = item.c
                 ? formatNumberFixed(BigNumber(item.paid || 0).div(item.c).times(100), 1) + "%"
                 : "-";
               return `<div style="padding:4px 0;border-bottom:1px dashed rgba(255,255,255,0.2);">
-                <div style="font-weight:bold;color:#ffd98a;">${item.name || "未命名单位"} <span style="font-weight:normal;color:rgba(255,255,255,0.75);">(${item.centerName || ""})</span></div>
+                <div style="font-weight:bold;color:#ffd98a;">${item.name || "未命名单位"}</div>
                 <div style="font-size:11px;margin-top:2px;">投资 <b>${b(item.inv)}</b> ｜ 合同 <b>${b(item.c)}</b> ｜ 拨付 <b>${b(item.paid)}</b> (${rateStr})</div>
               </div>`;
             })
             .join("");
 
+          const moreHtml =
+            remainCount > 0
+              ? `<div style="padding-top:4px;color:rgba(255,255,255,0.75);font-size:11px;">...其余 ${remainCount} 家单位已省略</div>`
+              : "";
+
           return (
-            `<div class="tt">已折叠建设单位（共 ${m.omittedList.length} 家）</div>` +
-            `<div class="ts">以下三级节点已合并省略，数据计入上级汇总</div>` +
-            `<div style="max-height:240px;overflow-y:auto;margin-top:4px;pointer-events:auto;">${listHtml}</div>`
+            `<div class="tt">${m.centerName ? m.centerName + " · " : ""}已折叠建设单位（共 ${m.omittedList.length} 家）</div>` +
+            `<div class="ts">仅包含当前中心下同级折叠的建设单位</div>` +
+            `<div style="margin-top:4px;">${listHtml}${moreHtml}</div>`
           );
         }
 
+        // 2. 四级汇聚节点（由被折叠兄弟节点的子节点汇聚而成）
+        if (m.isEllipsis && m.level === "psum") {
+          const rate = m.c
+            ? formatNumberFixed(BigNumber(m.paid || 0).div(m.c).times(100), 1) + "%"
+            : "-";
+          return (
+            `<div class="tt">折叠单位项目汇总（共 ${m.n || 0} 个项目）</div>` +
+            `<div class="ts">汇聚自其余 ${m.omittedCount || 0} 家建设单位的项目汇总</div>` +
+            `<div class="tv">投资额 <b>${b(m.inv)}</b><br>合同额 <b>${b(m.c)}</b><br>拨付额 <b>${b(m.paid)}</b><br>拨付率 <b>${rate}</b></div>`
+          );
+        }
+
+        // 3. 普通节点
         const rate = m.c
-          ? formatNumberFixed(
-              BigNumber(m.paid || 0)
-                .div(m.c)
-                .times(100),
-              1
-            ) + "%"
+          ? formatNumberFixed(BigNumber(m.paid || 0).div(m.c).times(100), 1) + "%"
           : "-";
         const lvName =
           {
@@ -256,6 +278,7 @@ export default {
         tip.innerHTML = "";
       });
     },
+
     registerNodeType() {
       if (treeNodeRegistered) return;
       function text(group, x, y, content, fontSize, fontWeight, fill) {
@@ -295,29 +318,42 @@ export default {
                 width: w,
                 height: h,
                 radius: 7,
-                fill: cfg.isEllipsis ? "#f7faf8" : st.fill,
+                fill: cfg.isEllipsis
+                  ? level === "bu"
+                    ? "#f7faf8"
+                    : "#eef6f1"
+                  : st.fill,
                 stroke: st.stroke,
                 lineWidth: level === "hq" ? 2 : 1.2,
                 lineDash: cfg.isEllipsis ? [4, 3] : null
               }
             });
 
-            // 若为三级节点折叠后的 "..." 节点，按当前节点高度 h 的相对比例渲染
-            if (cfg.isEllipsis) {
-              text(group, 0, -h * 0.2, "...", 18, 700, st.title);
+            // 三级折叠节点 "..."
+            if (cfg.isEllipsis && level === "bu") {
+              text(group, 0, -h * 0.22, "...", 18, 700, st.title);
               text(
                 group,
                 0,
-                h * 0.1,
+                h * 0.08,
                 `其余 ${cfg.omittedCount || 0} 家单位`,
                 9,
                 500,
                 st.sub
               );
-              text(group, 0, h * 0.3, "悬停查看明细", 8.5, 600, st.amt);
+              text(
+                group,
+                0,
+                h * 0.28,
+                "拨 " + fmtY(paid),
+                8.5,
+                600,
+                st.amt
+              );
               return keyShape;
             }
 
+            // 普通节点 & 四级汇聚节点均复用统一样式排版
             const nameFs =
               level === "bu"
                 ? name.length > 12
@@ -330,7 +366,6 @@ export default {
               ? formatNumberFixed(BigNumber(paid).div(c).times(100), 1) + "%"
               : "-";
 
-            // 标题最大截断字数根据当前节点宽度 w 自适应计算（左右留出 16px 内边距）
             const TITLE_MAX_LEN = Math.max(6, Math.floor((w - 16) / nameFs));
             const title =
               name.length > TITLE_MAX_LEN
@@ -361,13 +396,13 @@ export default {
                 st.amt
               ]);
             } else if (level === "bu") {
-              const subLine = n + " 个项目";
+              const subLine = (n || 0) + " 个项目";
               rows.push([subLine, 8.5, 400, st.sub]);
               rows.push(["投 " + fmtY(inv), 8.5, 500, st.sub]);
               rows.push(["合 " + fmtY(c), 8.5, 500, st.sub]);
               rows.push(["拨 " + fmtY(paid), 9.5, 700, st.amt]);
             } else {
-              const subLine = n + " 个项目";
+              const subLine = (n || 0) + " 个项目";
               rows.push([subLine, 8.5, 400, st.sub]);
               rows.push(["投 " + fmtY(inv), 8.5, 500, st.sub]);
               rows.push([
@@ -378,7 +413,6 @@ export default {
               ]);
             }
 
-            // 根据当前节点自身高度 h 与实际行数 rows.length 动态均分垂直行距
             const pad = TREE_CONFIG.nodePaddingY || 8;
             const rowCount = rows.length || 1;
             const rowH = (h - pad * 2) / rowCount;
@@ -405,7 +439,6 @@ export default {
       );
       treeNodeRegistered = true;
     },
-
 
     registerEdgeType() {
       if (treeEdgeRegistered) return;
@@ -476,44 +509,90 @@ export default {
       treeEdgeRegistered = true;
     },
 
-    // 手动固定坐标布局（支持三级节点超出 maxBuCount 时折叠为 "..."）
-        // 手动固定坐标布局（支持动态宽高配置、层级自动间距及三级节点超出 maxBuCount 折叠为 "..."）
+    // 按各自父节点独立局部折叠（maxBuCount 包含 "..."，且被折叠节点的四级子节点也同步汇聚为 1 个节点）
     buildData(src) {
       const nodes = [];
       const edges = [];
 
-      // 1. 收集全部三级节点（建设单位 bu），记录所属中心信息
-      const rawAllBu = [];
+      // maxBuCount 包含 "..." 节点本身，最小为 2（至少保留 1 个真实节点 + 1 个 "..."）
+      const maxBu = Math.max(2, Number(TREE_CONFIG.maxBuCount) || 3);
+      const allDisplaySlots = [];
+      const centerPlans = [];
+
+      // 1. 遍历每个二级中心，独立处理其下属三级节点与四级子节点
       (src.children || []).forEach((cn) => {
-        (cn.children || []).forEach((bu) => {
-          rawAllBu.push({
-            ...bu,
-            centerId: cn.id,
-            centerName: cn.name || ""
+        const cnChildren = cn.children || [];
+        const needCollapse = cnChildren.length > maxBu;
+        const keepCount = needCollapse ? maxBu - 1 : cnChildren.length;
+
+        const keptList = cnChildren.slice(0, keepCount);
+        const omittedList = needCollapse ? cnChildren.slice(keepCount) : [];
+
+        const slots = [...keptList];
+        let ellipsisBuNode = null;
+        let ellipsisPsumNode = null;
+
+        if (needCollapse) {
+          const ellipsisBuId = `__bu_ellipsis_${cn.id}__`;
+          const ellipsisPsumId = `__psum_ellipsis_${cn.id}__`;
+
+          // 收集被折叠兄弟节点的所有四级子节点
+          const omittedPsumList = [];
+          omittedList.forEach((bu) => {
+            if (Array.isArray(bu.children) && bu.children.length > 0) {
+              omittedPsumList.push(...bu.children);
+            }
           });
+
+          // 构建三级 "..." 节点（聚合当前中心下被折叠的兄弟单位）
+          ellipsisBuNode = {
+            id: ellipsisBuId,
+            level: "bu",
+            name: "...",
+            centerName: cn.name || "",
+            n: omittedList.reduce((s, b) => s + Number(b.n || 0), 0),
+            inv: omittedList.reduce((s, b) => s + Number(b.inv || 0), 0),
+            c: omittedList.reduce((s, b) => s + Number(b.c || 0), 0),
+            paid: omittedList.reduce((s, b) => s + Number(b.paid || 0), 0),
+            isEllipsis: true,
+            omittedCount: omittedList.length,
+            omittedList
+          };
+          slots.push(ellipsisBuNode);
+
+          // 构建汇聚后的四级子节点（聚合被折叠兄弟单位的所有子节点）
+          if (omittedPsumList.length > 0) {
+            ellipsisPsumNode = {
+              id: ellipsisPsumId,
+              level: "psum",
+              name: "折叠项目汇总",
+              n: omittedPsumList.reduce((s, p) => s + Number(p.n || 0), 0),
+              inv: omittedPsumList.reduce((s, p) => s + Number(p.inv || 0), 0),
+              c: omittedPsumList.reduce((s, p) => s + Number(p.c || 0), 0),
+              paid: omittedPsumList.reduce((s, p) => s + Number(p.paid || 0), 0),
+              isEllipsis: true,
+              omittedCount: omittedList.length,
+              omittedPsumList
+            };
+          }
+        }
+
+        const startSlotIdx = allDisplaySlots.length;
+        slots.forEach((s) => allDisplaySlots.push(s));
+        const endSlotIdx = allDisplaySlots.length - 1;
+
+        centerPlans.push({
+          center: cn,
+          keptList,
+          ellipsisBuNode,
+          ellipsisPsumNode,
+          startSlotIdx,
+          endSlotIdx
         });
       });
 
-      // 2. 判断是否超过最大三级节点数限制
-      const maxBu = Math.max(2, Number(TREE_CONFIG.maxBuCount) || 16);
-      const needCollapse = rawAllBu.length > maxBu;
-      const keepCount = needCollapse ? maxBu - 1 : rawAllBu.length;
-
-      const keptBuList = rawAllBu.slice(0, keepCount);
-      const omittedBuList = needCollapse ? rawAllBu.slice(keepCount) : [];
-
-      const displaySlots = [...keptBuList];
-      const ELLIPSIS_ID = "__bu_ellipsis_node__";
-      if (needCollapse) {
-        displaySlots.push({
-          id: ELLIPSIS_ID,
-          isEllipsis: true,
-          omittedList: omittedBuList
-        });
-      }
-
-      // 3. 根据配置的节点宽高与间距，动态计算画布逻辑宽高 W / H 及各层中心 Y 坐标
-      const slotCount = displaySlots.length || 1;
+      // 2. 根据全局展示槽位总数动态计算画布宽高与各层中心 Y 坐标
+      const slotCount = allDisplaySlots.length || 1;
       const mx = 40;
       const myTop = 24;
 
@@ -540,9 +619,9 @@ export default {
 
       const slot = (W - mx * 2) / slotCount;
       const xOf = (gi) => mx + (gi + 0.5) * slot;
-      const buIndex = {};
-      displaySlots.forEach((item, gi) => {
-        buIndex[item.id] = gi;
+      const slotIndexMap = {};
+      allDisplaySlots.forEach((item, gi) => {
+        slotIndexMap[item.id] = gi;
       });
 
       const push = (m, x, y, extra = {}) => {
@@ -561,78 +640,75 @@ export default {
         });
       };
 
-      // 4. 根节点 (hq 总部)
-      push(src, W / 2, Y.hq);
+      // 3. 渲染根节点 (hq 总部)
+      const rootId = src.id || "hq";
+      push({ ...src, id: rootId }, W / 2, Y.hq);
 
-      // 5. 遍历二级节点 (center) 与其下属三级/四级节点
-      const keptIdSet = new Set(keptBuList.map((b) => b.id));
-      const linkedCenterToEllipsis = new Set();
+      // 4. 逐个中心渲染二级、三级（含 "..."）、四级（含汇聚子节点）及连线
+      centerPlans.forEach((plan) => {
+        const {
+          center: cn,
+          keptList,
+          ellipsisBuNode,
+          ellipsisPsumNode,
+          startSlotIdx,
+          endSlotIdx
+        } = plan;
 
-      (src.children || []).forEach((cn) => {
-        const cnChildren = cn.children || [];
-        const activeSlotIndices = new Set();
-        cnChildren.forEach((bu) => {
-          if (keptIdSet.has(bu.id)) {
-            activeSlotIndices.add(buIndex[bu.id]);
-          } else if (needCollapse) {
-            activeSlotIndices.add(buIndex[ELLIPSIS_ID]);
-          }
-        });
-
-        const buXs = Array.from(activeSlotIndices).map((idx) => xOf(idx));
-        const cx = buXs.length
-          ? buXs.reduce((a, b) => a + b, 0) / buXs.length
-          : W / 2;
+        // 二级中心节点 X 坐标居中对齐自己名下的槽位
+        const cx =
+          endSlotIdx >= startSlotIdx
+            ? (xOf(startSlotIdx) + xOf(endSlotIdx)) / 2
+            : W / 2;
 
         push(cn, cx, Y.ctr);
-        edges.push({ source: "hq", target: cn.id, type: "tree-edge" });
+        edges.push({ source: src.id || "hq", target: cn.id, type: "tree-edge" });
 
-        cnChildren.forEach((bu) => {
-          if (keptIdSet.has(bu.id)) {
-            const bx = xOf(buIndex[bu.id]);
-            push(bu, bx, Y.bu);
-            edges.push({ source: cn.id, target: bu.id, type: "tree-edge" });
+        // 4.1 渲染保留的真实三级节点及其四级子节点
+        keptList.forEach((bu) => {
+          const bx = xOf(slotIndexMap[bu.id]);
+          push(bu, bx, Y.bu);
+          edges.push({ source: cn.id, target: bu.id, type: "tree-edge" });
 
-            if (bu.children && bu.children[0]) {
-              push(bu.children[0], bx, Y.unt);
-              edges.push({
-                source: bu.id,
-                target: bu.children[0].id,
-                type: "tree-edge"
-              });
-            }
-          } else if (needCollapse && !linkedCenterToEllipsis.has(cn.id)) {
-            linkedCenterToEllipsis.add(cn.id);
+          if (bu.children && bu.children[0]) {
+            push(bu.children[0], bx, Y.unt);
             edges.push({
-              source: cn.id,
-              target: ELLIPSIS_ID,
+              source: bu.id,
+              target: bu.children[0].id,
               type: "tree-edge"
             });
           }
         });
-      });
 
-      // 6. 若触发省略，生成 "..." 三级节点
-      if (needCollapse) {
-        const ex = xOf(buIndex[ELLIPSIS_ID]);
-        push(
-          {
-            id: ELLIPSIS_ID,
-            level: "bu",
-            name: "...",
-            inv: omittedBuList.reduce((s, b) => s + Number(b.inv || 0), 0),
-            c: omittedBuList.reduce((s, b) => s + Number(b.c || 0), 0),
-            paid: omittedBuList.reduce((s, b) => s + Number(b.paid || 0), 0)
-          },
-          ex,
-          Y.bu,
-          {
+        // 4.2 渲染该中心专属的 "..." 三级节点及其汇聚四级子节点
+        if (ellipsisBuNode) {
+          const ex = xOf(slotIndexMap[ellipsisBuNode.id]);
+          push(ellipsisBuNode, ex, Y.bu, {
             isEllipsis: true,
-            omittedCount: omittedBuList.length,
-            omittedList: omittedBuList
+            centerName: ellipsisBuNode.centerName,
+            omittedCount: ellipsisBuNode.omittedCount,
+            omittedList: ellipsisBuNode.omittedList
+          });
+          edges.push({
+            source: cn.id,
+            target: ellipsisBuNode.id,
+            type: "tree-edge"
+          });
+
+          if (ellipsisPsumNode) {
+            push(ellipsisPsumNode, ex, Y.unt, {
+              isEllipsis: true,
+              omittedCount: ellipsisPsumNode.omittedCount,
+              omittedPsumList: ellipsisPsumNode.omittedPsumList
+            });
+            edges.push({
+              source: ellipsisBuNode.id,
+              target: ellipsisPsumNode.id,
+              type: "tree-edge"
+            });
           }
-        );
-      }
+        }
+      });
 
       return { nodes, edges, W, H };
     },
