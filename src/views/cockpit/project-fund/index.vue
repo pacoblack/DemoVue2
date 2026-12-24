@@ -553,7 +553,10 @@ export default {
             });
 
             // 2. 自顶向下构建展示树（只缩略同父级兄弟，且每个 "..." 级联生成下游汇聚子节点）
+            const traversedSet = new Set();
             const traverse = (nodeId) => {
+                if (traversedSet.has(nodeId)) return;
+                traversedSet.add(nodeId);
                 const cur = nodeMap[nodeId];
                 if (!cur || cur._lv > maxLevels) return;
 
@@ -750,7 +753,10 @@ export default {
             return USAGE_COLORS[idx % USAGE_COLORS.length];
         },
         handleResize() {
-            if (this.flowChart) this.flowChart.resize();
+            if (this.flowChart) {
+                this.flowChart.resize();
+                this.renderFlowChart();
+            }
             if (this.trendChart) this.trendChart.resize();
         },
         tableRowClassName({ row }) {
