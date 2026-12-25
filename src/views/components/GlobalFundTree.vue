@@ -13,38 +13,45 @@ import G6 from "@antv/g6";
 import { formatNumberFixed } from "@/libs/tools";
 import BigNumber from "bignumber.js";
 
-// ==================== 1. 树状图交互与节点数量配置 ====================
+// ==================== 1. 树状图交互与动态比例配置 ====================
 const TREE_CONFIG = {
   enableDrag: false, // 是否允许拖拽移动画布
   enableZoom: false, // 是否允许滚轮放大/缩小画布
   maxBuCount: 3,    // 单个二级中心下三级节点（bu）最大展示数量（包含 "..." 节点本身）
-  nodeGapX: 14,     // 同层相邻节点之间的最小横向间距（px）
-  levelGapY: 76,    // 上下相邻层级之间的连线高度间距（px）
-  nodePaddingY: 8,  // 节点内部文字上下留白（px）
+  nodeGapX: 12,     // 同层相邻节点之间的最小横向间距（px）
+  minLevelGapY: 36, // 上下相邻层级之间的最小连线高度间距（px）
+  maxLevelGapY: 76, // 上下相邻层级之间的最大连线高度间距（px）
+  nodePaddingY: 6,  // 节点内部文字上下留白（px）
 
-  nodeSize: {
-    hq: { w: 216, h: 64 },     // 一级：总部
-    center: { w: 158, h: 79 }, // 二级：联勤保障中心
-    bu: { w: 114, h: 94 },     // 三级：建设单位（以及省略号 "..." 节点）
-    psum: { w: 114, h: 79 }    // 四级：项目汇总（以及省略号下方的汇聚节点）
+  // 基准节点尺寸（作为比例权重与最小/最大边界参考）
+  baseSize: {
+    hq: { w: 220, h: 64 },
+    center: { w: 164, h: 78 },
+    bu: { w: 118, h: 92 },
+    psum: { w: 118, h: 78 }
   }
 };
 
-// 模块级标志：G6 4.x 无 G6.getNode，用该标志确保自定义节点/边只注册一次
+// 运行时动态计算出的当前视口节点尺寸与层间距（随容器大小实时更新）
+let CURRENT_NODE_SIZE = {
+  hq: { ...TREE_CONFIG.baseSize.hq },
+  center: { ...TREE_CONFIG.baseSize.center },
+  bu: { ...TREE_CONFIG.baseSize.bu },
+  psum: { ...TREE_CONFIG.baseSize.psum }
+};
+
 let treeNodeRegistered = false;
 let treeEdgeRegistered = false;
-// 线宽分母 = 根节点 HQ 合同额（对齐 HTML maxC）。registerEdgeType 的 draw 内 `this` 为 g6 形状实例，启用模块级变量
 let TREE_MAX_C = 241000;
-// 悬停高亮三态：hover 当前节点高亮描边 / path 祖先链路液线填充 / dim 非链路元素淡出
 const NODE_STATE = {
   HOVER: "hover",
   PATH: "path-light",
   DIM: "dim"
 };
 
-// 节点盒尺寸读取函数（中心原点，从 TREE_CONFIG 动态读取宽高）
+// 节点盒尺寸读取函数（实时读取动态计算后的尺寸）
 const NODE_SIZE = (level) => {
-  return TREE_CONFIG.nodeSize[level] || TREE_CONFIG.nodeSize.psum;
+  return CURRENT_NODE_SIZE[level] || CURRENT_NODE_SIZE.psum;
 };
 
 // 层级样式，对齐 HTML pg-g-fund 的 STY，level 对应的层级：
@@ -123,6 +130,7 @@ export default {
   mounted() {
     this.$nextTick(() => {
       this.init();
+      this.bindDragScroll();
       if (typeof ResizeObserver !== "undefined" && this.$el) {
         this.resizeObserver = new ResizeObserver(() => this.resize());
         this.resizeObserver.observe(this.$el);
@@ -132,6 +140,7 @@ export default {
     window.addEventListener("resize", this._onResize);
   },
   beforeDestroy() {
+    this.unbindDragScroll();
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
@@ -143,7 +152,64 @@ export default {
     this.destroy();
   },
   methods: {
-    // 计算横向适配宽度后的画布尺寸（宽度严丝合缝铺满父容器，高度按树实际内容高度展开以触发外层竖向滚动条）
+    // 鼠标按住画布拖动时同步滚动条（放大出现滚动条后可用）
+    bindDragScroll() {
+      const wrap = this.$refs.scrollWrap;
+      if (!wrap) return;
+      let isDown = false;
+      let startX = 0;
+      let startY = 0;
+      let scrollLeft = 0;
+      let scrollTop = 0;
+
+      this._onMouseDown = (e) => {
+        if (e.button !== 0) return;
+        // 仅当存在横向或纵向溢出时才开启拖拽滚动
+        if (wrap.scrollWidth <= wrap.clientWidth && wrap.scrollHeight <= wrap.clientHeight) {
+          return;
+        }
+        isDown = true;
+        wrap.style.cursor = "grabbing";
+        startX = e.pageX - wrap.offsetLeft;
+        startY = e.pageY - wrap.offsetTop;
+        scrollLeft = wrap.scrollLeft;
+        scrollTop = wrap.scrollTop;
+      };
+
+      this._onMouseMove = (e) => {
+        if (!isDown) return;
+        e.preventDefault();
+        const x = e.pageX - wrap.offsetLeft;
+        const y = e.pageY - wrap.offsetTop;
+        wrap.scrollLeft = scrollLeft - (x - startX);
+        wrap.scrollTop = scrollTop - (y - startY);
+      };
+
+      this._onMouseUp = () => {
+        if (!isDown) return;
+        isDown = false;
+        wrap.style.cursor = "";
+      };
+
+      wrap.addEventListener("mousedown", this._onMouseDown);
+      window.addEventListener("mousemove", this._onMouseMove);
+      window.addEventListener("mouseup", this._onMouseUp);
+    },
+
+    unbindDragScroll() {
+      const wrap = this.$refs.scrollWrap;
+      if (wrap && this._onMouseDown) {
+        wrap.removeEventListener("mousedown", this._onMouseDown);
+      }
+      if (this._onMouseMove) {
+        window.removeEventListener("mousemove", this._onMouseMove);
+      }
+      if (this._onMouseUp) {
+        window.removeEventListener("mouseup", this._onMouseUp);
+      }
+    },
+
+    // 双向自适应铺满父容器（无需缩放、不产生滚动条）
     fitCanvasToParent(gData) {
       const wrap = this.$refs.scrollWrap;
       const el = this.$refs.container;
@@ -154,21 +220,23 @@ export default {
       const contentW = (gData && gData.W) || viewW;
       const contentH = (gData && gData.H) || viewH;
 
-      const scale = Math.min(1, (viewW - 16) / contentW);
-      const scaledH = Math.ceil(contentH * scale) + 24;
-      const finalH = Math.max(viewH, scaledH);
+      // 取视口尺寸与树实际所需最小尺寸的较大值，不强行压缩，超出即出滚动条
+      const finalW = Math.max(viewW, Math.ceil(contentW));
+      const finalH = Math.max(viewH, Math.ceil(contentH));
 
+      el.style.width = finalW + "px";
       el.style.height = finalH + "px";
-      this.graph.changeSize(viewW, finalH);
+      this.graph.changeSize(finalW, finalH);
 
-      const offsetX = Math.max(8, (viewW - contentW * scale) / 2);
+      const offsetX = Math.max(0, (finalW - contentW) / 2);
+      const offsetY = Math.max(0, (finalH - contentH) / 2);
       const group = this.graph.get("group");
       if (group) {
         group.resetMatrix();
-        group.scale(scale, scale);
-        group.translate(offsetX, 12);
+        group.translate(offsetX, offsetY);
       }
     },
+
 
     init() {
       const el = this.$refs.container;
@@ -211,14 +279,14 @@ export default {
     },
 
     resetLayout() {
-      if (!this.graph) return;
-      this.graph.render();
-      this.fitCanvasToParent(this._lastGraphData);
+      if (!this.graph || !this.data) return;
+      this.render(this.data);
     },
 
     resize() {
-      if (!this.graph) return;
-      this.fitCanvasToParent(this._lastGraphData);
+      if (!this.graph || !this.data) return;
+      // 容器尺寸变化时重新计算节点动态宽高并重绘
+      this.render(this.data);
     },
 
     destroy() {
@@ -574,12 +642,14 @@ export default {
       treeEdgeRegistered = true;
     },
 
-    // 按各自父节点独立局部折叠（maxBuCount 包含 "..."，且被折叠节点的四级子节点也同步汇聚为 1 个节点）
+    // 按容器实时宽高动态计算节点尺寸与间距，使整棵树铺满画布不出现滚动条
     buildData(src) {
       const nodes = [];
       const edges = [];
+      const wrap = this.$refs.scrollWrap;
+      const viewW = (wrap && wrap.clientWidth) || (this.$el && this.$el.clientWidth) || 960;
+      const viewH = (wrap && wrap.clientHeight) || (this.$el && this.$el.clientHeight) || 440;
 
-      // maxBuCount 包含 "..." 节点本身，最小为 2（至少保留 1 个真实节点 + 1 个 "..."）
       const maxBu = Math.max(2, Number(TREE_CONFIG.maxBuCount) || 3);
       const allDisplaySlots = [];
       const centerPlans = [];
@@ -601,7 +671,6 @@ export default {
           const ellipsisBuId = `__bu_ellipsis_${cn.id}__`;
           const ellipsisPsumId = `__psum_ellipsis_${cn.id}__`;
 
-          // 收集被折叠兄弟节点的所有四级子节点
           const omittedPsumList = [];
           omittedList.forEach((bu) => {
             if (Array.isArray(bu.children) && bu.children.length > 0) {
@@ -609,7 +678,6 @@ export default {
             }
           });
 
-          // 构建三级 "..." 节点（聚合当前中心下被折叠的兄弟单位）
           ellipsisBuNode = {
             id: ellipsisBuId,
             level: "bu",
@@ -625,7 +693,6 @@ export default {
           };
           slots.push(ellipsisBuNode);
 
-          // 构建汇聚后的四级子节点（聚合被折叠兄弟单位的所有子节点）
           if (omittedPsumList.length > 0) {
             ellipsisPsumNode = {
               id: ellipsisPsumId,
@@ -656,31 +723,62 @@ export default {
         });
       });
 
-      // 2. 根据全局展示槽位总数动态计算画布宽高与各层中心 Y 坐标
-      const slotCount = allDisplaySlots.length || 1;
-      const mx = 40;
-      const myTop = 24;
+      // 2. 根据容器实际宽高反向计算各层级动态节点宽高与间距
+      const slotCount = Math.max(1, allDisplaySlots.length);
+      const centerCount = Math.max(1, centerPlans.length);
+      const mx = 20; // 左右安全边距
+      const myTop = 14; // 上下安全边距
+      const gapX = TREE_CONFIG.nodeGapX || 12;
 
-      const maxColNodeW = Math.max(
-        TREE_CONFIG.nodeSize.bu.w,
-        TREE_CONFIG.nodeSize.psum.w
+      // 2.1 动态计算宽度：根据槽位数量自适应撑满 viewW（限制在 [92, 180] 之间保证美观）
+      const rawColW = Math.floor((viewW - mx * 2 - gapX * (slotCount - 1)) / slotCount);
+      const leafW = Math.max(92, Math.min(180, rawColW));
+
+      // 二级中心节点宽度不能超过其下属槽位总跨度，同时自适应放大
+      const avgSpanW = Math.floor((viewW - mx * 2) / centerCount) - gapX;
+      const centerW = Math.max(130, Math.min(220, Math.max(leafW * 1.25, avgSpanW * 0.72)));
+      const hqW = Math.max(200, Math.min(320, Math.round(centerW * 1.38)));
+
+      // 2.2 动态计算高度：根据容器实际高度 viewH 自动分配 4 层节点高度 + 3 层连线间距
+      const availH = Math.max(300, viewH - myTop * 2);
+      // 连线间距占可用高度的 28%，并限制在 [minLevelGapY, maxLevelGapY] 之间
+      const gapY = Math.max(
+        TREE_CONFIG.minLevelGapY,
+        Math.min(TREE_CONFIG.maxLevelGapY, Math.floor((availH * 0.28) / 3))
       );
-      const minSlotW = maxColNodeW + (TREE_CONFIG.nodeGapX || 14);
-      const W = Math.max(960, slotCount * minSlotW + mx * 2);
+      const totalNodesH = availH - gapY * 3;
+      const base = TREE_CONFIG.baseSize;
+      const baseSumH = base.hq.h + base.center.h + base.bu.h + base.psum.h;
+      const hRatio = totalNodesH / baseSumH;
 
-      const gapY = TREE_CONFIG.levelGapY || 76;
-      const szHq = NODE_SIZE("hq");
-      const szCtr = NODE_SIZE("center");
-      const szBu = NODE_SIZE("bu");
-      const szPsum = NODE_SIZE("psum");
+      // 按比例分配四层高度，同时保证文字不重叠（最小高度保护）
+      const hqH = Math.max(52, Math.round(base.hq.h * hRatio));
+      const ctrH = Math.max(64, Math.round(base.center.h * hRatio));
+      const buH = Math.max(76, Math.round(base.bu.h * hRatio));
+      const psumH = Math.max(64, Math.round(base.psum.h * hRatio));
+
+      // 更新全局动态尺寸字典
+      CURRENT_NODE_SIZE = {
+        hq: { w: hqW, h: hqH },
+        center: { w: centerW, h: ctrH },
+        bu: { w: leafW, h: buH },
+        psum: { w: leafW, h: psumH }
+      };
+
+      // 计算最终画布逻辑宽高（常规屏幕下严格等于 viewW 和 viewH）
+      // 预留 2px 容差，确保初始化铺满视图时不会因浏览器亚像素渲染意外弹出滚动条
+      const safeW = Math.max(300, viewW - 2);
+      const safeH = Math.max(300, viewH - 2);
+      const minRequiredW = slotCount * (leafW + gapX) - gapX + mx * 2;
+      const W = Math.max(safeW, minRequiredW);
+      const H = Math.max(safeH, myTop * 2 + hqH + ctrH + buH + psumH + gapY * 3);
 
       const Y = {
-        hq: myTop + szHq.h / 2,
-        ctr: myTop + szHq.h + gapY + szCtr.h / 2,
-        bu: myTop + szHq.h + gapY + szCtr.h + gapY + szBu.h / 2,
-        unt: myTop + szHq.h + gapY + szCtr.h + gapY + szBu.h + gapY + szPsum.h / 2
+        hq: myTop + hqH / 2,
+        ctr: myTop + hqH + gapY + ctrH / 2,
+        bu: myTop + hqH + gapY + ctrH + gapY + buH / 2,
+        unt: myTop + hqH + gapY + ctrH + gapY + buH + gapY + psumH / 2
       };
-      const H = Y.unt + szPsum.h / 2 + myTop;
 
       const slot = (W - mx * 2) / slotCount;
       const xOf = (gi) => mx + (gi + 0.5) * slot;
@@ -720,7 +818,6 @@ export default {
           endSlotIdx
         } = plan;
 
-        // 二级中心节点 X 坐标居中对齐自己名下的槽位
         const cx =
           endSlotIdx >= startSlotIdx
             ? (xOf(startSlotIdx) + xOf(endSlotIdx)) / 2
@@ -729,7 +826,6 @@ export default {
         push(cn, cx, Y.ctr);
         edges.push({ source: src.id || "hq", target: cn.id, type: "tree-edge" });
 
-        // 4.1 渲染保留的真实三级节点及其四级子节点
         keptList.forEach((bu) => {
           const bx = xOf(slotIndexMap[bu.id]);
           push(bu, bx, Y.bu);
@@ -745,7 +841,6 @@ export default {
           }
         });
 
-        // 4.2 渲染该中心专属的 "..." 三级节点及其汇聚四级子节点
         if (ellipsisBuNode) {
           const ex = xOf(slotIndexMap[ellipsisBuNode.id]);
           push(ellipsisBuNode, ex, Y.bu, {
@@ -916,11 +1011,20 @@ export default {
 .tree-canvas {
   width: 100%;
   height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: auto; /* 常规铺满时不显示，内容超出最小保护尺寸时自动出现横向与纵向滚动条 */
+
+  &::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: #c7d4cd;
+    border-radius: 3px;
+  }
 }
 .tree-graph-inner {
-  width: 100%;
+  min-width: 100%;
+  min-height: 100%;
 }
 .tree-tip {
   position: absolute;
