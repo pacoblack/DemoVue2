@@ -5,7 +5,7 @@ import AboutPage from '../views/AboutPage.vue'
 import GlobalSup from '../views/cockpit/sup/index.vue'
 import ProjectFund from '../views/cockpit/project-fund/index.vue'
 import ProjectSup from '../views/cockpit/project-sup/index.vue'
-
+import ProjectBiz from '../views/cockpit/project-biz/index.vue'
 Vue.use(VueRouter)
 
 const routes = [
@@ -35,6 +35,11 @@ const routes = [
     path: '/project-sup',
     name: 'ProjectSup',
     component: ProjectSup
+  },
+  {
+    path: '/project-biz',
+    name: 'ProjectBiz',
+    component: ProjectBiz
   },
 ]
 

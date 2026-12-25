@@ -1,10 +1,8 @@
 <template>
   <div class="global-fund-tree">
-    <div
-      class="tree-canvas"
-      ref="container"
-      :style="{ height: height + 'px' }"
-    ></div>
+    <div class="tree-canvas" ref="scrollWrap">
+      <div class="tree-graph-inner" ref="container"></div>
+    </div>
     <!-- 节点悬浮 tooltip（自定义 DOM，避免 G6 内置 Tooltip 插件受容器定位/裁剪影响） -->
     <div ref="tip" class="tree-tip"></div>
   </div>
@@ -17,8 +15,8 @@ import BigNumber from "bignumber.js";
 
 // ==================== 1. 树状图交互与节点数量配置 ====================
 const TREE_CONFIG = {
-  enableDrag: true, // 是否允许拖拽移动画布
-  enableZoom: true, // 是否允许滚轮放大/缩小画布
+  enableDrag: false, // 是否允许拖拽移动画布
+  enableZoom: false, // 是否允许滚轮放大/缩小画布
   maxBuCount: 3,    // 单个二级中心下三级节点（bu）最大展示数量（包含 "..." 节点本身）
   nodeGapX: 14,     // 同层相邻节点之间的最小横向间距（px）
   levelGapY: 76,    // 上下相邻层级之间的连线高度间距（px）
@@ -104,11 +102,13 @@ const MASK_OPACITY = 0.8;
 export default {
   name: "CockpitGlobalFundTree",
   props: {
-    data: { type: Object, default: () => null },
-    height: { type: Number, default: 440 }
+    data: { type: Object, default: () => null }
   },
   data() {
-    return { graph: null };
+    return {
+      graph: null,
+      resizeObserver: null
+    };
   },
   watch: {
     data: {
@@ -118,17 +118,24 @@ export default {
           this.render(d);
         }
       }
-    },
-    height() {
-      this.resize();
     }
   },
   mounted() {
-    this.$nextTick(() => this.init());
+    this.$nextTick(() => {
+      this.init();
+      if (typeof ResizeObserver !== "undefined" && this.$el) {
+        this.resizeObserver = new ResizeObserver(() => this.resize());
+        this.resizeObserver.observe(this.$el);
+      }
+    });
     this._onResize = () => this.resize();
     window.addEventListener("resize", this._onResize);
   },
   beforeDestroy() {
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
     if (this._onResize) {
       window.removeEventListener("resize", this._onResize);
       this._onResize = null;
@@ -136,15 +143,42 @@ export default {
     this.destroy();
   },
   methods: {
+    // 计算横向适配宽度后的画布尺寸（宽度严丝合缝铺满父容器，高度按树实际内容高度展开以触发外层竖向滚动条）
+    fitCanvasToParent(gData) {
+      const wrap = this.$refs.scrollWrap;
+      const el = this.$refs.container;
+      if (!wrap || !el || !this.graph) return;
+
+      const viewW = wrap.clientWidth || this.$el.clientWidth || 900;
+      const viewH = wrap.clientHeight || this.$el.clientHeight || 440;
+      const contentW = (gData && gData.W) || viewW;
+      const contentH = (gData && gData.H) || viewH;
+
+      const scale = Math.min(1, (viewW - 16) / contentW);
+      const scaledH = Math.ceil(contentH * scale) + 24;
+      const finalH = Math.max(viewH, scaledH);
+
+      el.style.height = finalH + "px";
+      this.graph.changeSize(viewW, finalH);
+
+      const offsetX = Math.max(8, (viewW - contentW * scale) / 2);
+      const group = this.graph.get("group");
+      if (group) {
+        group.resetMatrix();
+        group.scale(scale, scale);
+        group.translate(offsetX, 12);
+      }
+    },
+
     init() {
       const el = this.$refs.container;
-      if (!el) return;
+      const wrap = this.$refs.scrollWrap;
+      if (!el || !wrap) return;
       this.registerNodeType();
       this.registerEdgeType();
-      const width = el.clientWidth || 900;
-      const height = this.height || el.clientHeight || 440;
+      const width = wrap.clientWidth || 900;
+      const height = wrap.clientHeight || 440;
 
-      // 根据配置决定是否允许拖拽移动与滚轮放大/缩小
       const defaultModes = [];
       if (TREE_CONFIG.enableDrag) defaultModes.push("drag-canvas");
       if (TREE_CONFIG.enableZoom) defaultModes.push("zoom-canvas");
@@ -153,9 +187,7 @@ export default {
         container: el,
         width,
         height,
-        fitView: true,
-        fitViewPadding:[12, 16, 12, 16],
-        animate: true,
+        animate: false,
         modes: {
           default: defaultModes
         },
@@ -167,6 +199,39 @@ export default {
       this.render(this.data);
     },
 
+    render(d) {
+      if (!this.graph || !d) return;
+      const g = this.buildData(d);
+      this._lastGraphData = g;
+      if (Number(d.c)) TREE_MAX_C = Number(d.c);
+      this.clearHover();
+      this.graph.changeData(g);
+      this.graph.render();
+      this.fitCanvasToParent(g);
+    },
+
+    resetLayout() {
+      if (!this.graph) return;
+      this.graph.render();
+      this.fitCanvasToParent(this._lastGraphData);
+    },
+
+    resize() {
+      if (!this.graph) return;
+      this.fitCanvasToParent(this._lastGraphData);
+    },
+
+    destroy() {
+      if (this.graph) {
+        this.graph.destroy();
+        this.graph = null;
+      }
+      const tip = this.$refs.tip;
+      if (tip) {
+        tip.style.display = "none";
+        tip.innerHTML = "";
+      }
+    },
     // 节点悬浮 tooltip（支持普通节点、同父级折叠后的 "..." 节点及其汇聚的四级节点）
     registerTooltip() {
       const tip = this.$refs.tip;
@@ -713,22 +778,6 @@ export default {
       return { nodes, edges, W, H };
     },
 
-    render(d) {
-      if (!this.graph || !d) return;
-      const g = this.buildData(d);
-      if (Number(d.c)) TREE_MAX_C = Number(d.c);
-      this.clearHover();
-      this.graph.changeData(g);
-      this.graph.render();
-      this.graph.fitView(24);
-    },
-
-    resetLayout() {
-      if (!this.graph) return;
-      this.graph.render();
-      this.graph.fitView(24);
-    },
-
     bindEvents() {
       const g = this.graph;
       g.on("node:click", (evt) => {
@@ -853,29 +902,6 @@ export default {
     onSum() {
       this.$emit("sum");
     },
-
-    resize() {
-      if (!this.graph) return;
-      const el = this.$refs.container;
-      if (!el) return;
-      this.graph.changeSize(
-        el.clientWidth || 900,
-        this.height || el.clientHeight || 440
-      );
-      this.graph.fitView(24);
-    },
-
-    destroy() {
-      if (this.graph) {
-        this.graph.destroy();
-        this.graph = null;
-      }
-      const tip = this.$refs.tip;
-      if (tip) {
-        tip.style.display = "none";
-        tip.innerHTML = "";
-      }
-    }
   }
 };
 </script>
@@ -883,11 +909,18 @@ export default {
 <style lang="less" scoped>
 .global-fund-tree {
   width: 100%;
+  height: 100%;
   position: relative;
+  overflow: hidden;
 }
 .tree-canvas {
   width: 100%;
-  overflow: hidden;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.tree-graph-inner {
+  width: 100%;
 }
 .tree-tip {
   position: absolute;
