@@ -727,7 +727,7 @@ export default {
       const slotCount = Math.max(1, allDisplaySlots.length);
       const centerCount = Math.max(1, centerPlans.length);
       const mx = 20; // 左右安全边距
-      const myTop = 14; // 上下安全边距
+      // const myTop = 14; // 上下安全边距
       const gapX = TREE_CONFIG.nodeGapX || 12;
 
       // 2.1 动态计算宽度：根据槽位数量自适应撑满 viewW（限制在 [92, 180] 之间保证美观）
@@ -739,23 +739,25 @@ export default {
       const centerW = Math.max(130, Math.min(220, Math.max(leafW * 1.25, avgSpanW * 0.72)));
       const hqW = Math.max(200, Math.min(320, Math.round(centerW * 1.38)));
 
-      // 2.2 动态计算高度：根据容器实际高度 viewH 自动分配 4 层节点高度 + 3 层连线间距
-      const availH = Math.max(300, viewH - myTop * 2);
-      // 连线间距占可用高度的 28%，并限制在 [minLevelGapY, maxLevelGapY] 之间
+      // 2.2 动态计算高度：扣除底部文字后按实际 viewH 精确分配，消除初始化纵向滚动条
+      const myTop = viewH < 400 ? 8 : 14; // 紧凑高度下自动收紧上下留白
+      const availH = Math.max(240, viewH - myTop * 2 - 2);
+
+      // 连线间距占可用高度的 24%，紧凑视口下允许最低收缩至 18px
       const gapY = Math.max(
-        TREE_CONFIG.minLevelGapY,
-        Math.min(TREE_CONFIG.maxLevelGapY, Math.floor((availH * 0.28) / 3))
+        18,
+        Math.min(TREE_CONFIG.maxLevelGapY, Math.floor((availH * 0.24) / 3))
       );
       const totalNodesH = availH - gapY * 3;
       const base = TREE_CONFIG.baseSize;
       const baseSumH = base.hq.h + base.center.h + base.bu.h + base.psum.h;
       const hRatio = totalNodesH / baseSumH;
 
-      // 按比例分配四层高度，同时保证文字不重叠（最小高度保护）
-      const hqH = Math.max(52, Math.round(base.hq.h * hRatio));
-      const ctrH = Math.max(64, Math.round(base.center.h * hRatio));
-      const buH = Math.max(76, Math.round(base.bu.h * hRatio));
-      const psumH = Math.max(64, Math.round(base.psum.h * hRatio));
+      // 降低最小高度保护阈值（仅当浏览器放大导致 viewH < 280px 时才触底出滚动条）
+      const hqH = Math.max(40, Math.round(base.hq.h * hRatio));
+      const ctrH = Math.max(48, Math.round(base.center.h * hRatio));
+      const buH = Math.max(58, Math.round(base.bu.h * hRatio));
+      const psumH = Math.max(48, Math.round(base.psum.h * hRatio));
 
       // 更新全局动态尺寸字典
       CURRENT_NODE_SIZE = {
